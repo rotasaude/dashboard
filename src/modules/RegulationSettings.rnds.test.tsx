@@ -108,6 +108,8 @@ describe("RegulationSettings — Envio à RNDS", () => {
     await waitFor(() => expect(mocked(api.getRegulationRndsSettings)).toHaveBeenCalledTimes(2));
     expect((screen.getByLabelText("Verde") as HTMLSelectElement).value).toBe("urgent");
     expect((screen.getByLabelText(SEND_EXTERNAL_LABEL) as HTMLInputElement).checked).toBe(false);
+    // Depois do 409 nada é reenviado sozinho: só o novo clique do usuário salva.
+    expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(1);
     await confirm();
     await waitFor(() => expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(2));
     expect(mocked(api.updateRegulationRndsSettings).mock.calls[1][0]).toEqual({
