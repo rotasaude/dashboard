@@ -1,6 +1,6 @@
 // src/lib/regulationRndsErrors.test.ts
 import { describe, expect, it } from "vitest";
-import { REGULATION_RNDS_DISABLED, REGULATION_RNDS_ERRORS, REJECTED_WITHOUT_CODE, regulationRndsErrorText } from "./regulationRndsErrors";
+import { REGULATION_RNDS_DISABLED, REGULATION_RNDS_ERRORS, REJECTED_WITHOUT_CODE, blockReasonText, regulationRndsErrorText } from "./regulationRndsErrors";
 
 const CODES = [
   "missing_diagnosis", "requester_unit_without_cnes", "performer_without_cnes", "patient_without_cpf_or_cns", "performer_cbo_missing",
@@ -29,5 +29,10 @@ describe("frases da regulação à RNDS", () => {
   });
   it("código desconhecido volta cru", () => {
     expect(regulationRndsErrorText("EHR-ERR999")).toBe("recusa da RNDS: EHR-ERR999");
+  });
+  it("motivo de bloqueio: o conhecido e o esqueleto delegam; o desconhecido é local, nunca recusa da RNDS", () => {
+    expect(blockReasonText("missing_diagnosis")).toBe(REGULATION_RNDS_ERRORS.missing_diagnosis);
+    expect(blockReasonText("skeleton:Appointment.start[app-2]")).toBe(regulationRndsErrorText("skeleton:Appointment.start[app-2]"));
+    expect(blockReasonText("performer_on_vacation")).toBe("parado antes do envio: motivo não reconhecido por esta versão (performer_on_vacation)");
   });
 });

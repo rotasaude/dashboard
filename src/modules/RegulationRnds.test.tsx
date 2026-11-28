@@ -287,6 +287,7 @@ describe("RegulationRnds", () => {
     mocked(api.listRegulationRndsSyncs).mockResolvedValue(page([
       blockedSync([ "skeleton:Appointment.start[app-2]" ], { id: "s1", request_ref: "AAAA0001" }),
       rejectedSync([ "EHR-ERR999" ], { id: "s2", request_ref: "BBBB0002" }),
+      blockedSync([ "performer_on_vacation" ], { id: "s4", request_ref: "DDDD0004" }),
       rndsSync({ id: "s3", request_ref: "CCCC0003", status: "paused_by_platform" })
     ]));
     render();
@@ -294,6 +295,10 @@ describe("RegulationRnds", () => {
     expect(skeleton.textContent).toContain("Appointment.start[app-2]");
     expect(within(await rowOf("BBBB0002")).getByText("recusa da RNDS: EHR-ERR999")).not.toBeNull();
     expect(within(await rowOf("CCCC0003")).getByText("paused_by_platform")).not.toBeNull();
+    // Motivo de bloqueio é local, não da RNDS: o inventado ganha a frase neutra, com o código cru.
+    const invented = await rowOf("DDDD0004");
+    expect(within(invented).getByText("parado antes do envio: motivo não reconhecido por esta versão (performer_on_vacation)")).not.toBeNull();
+    expect(within(invented).queryByText(/recusa da RNDS/)).toBeNull();
   });
 
   it("sem rnds_regulation ou com 403 feature_disabled: a frase do interruptor", async () => {

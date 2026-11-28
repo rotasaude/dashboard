@@ -14,7 +14,7 @@ import {
   canUseRegulationRnds, isStale, miraStatusLabel, regulationRndsError, requestLink, rndsRoles, syncStatusLabel, syncStatusTone, totals,
   type FixTarget, type RndsRoles
 } from "../lib/regulationRnds";
-import { REGULATION_RNDS_DISABLED, REJECTED_WITHOUT_CODE, regulationRndsErrorText } from "../lib/regulationRndsErrors";
+import { REGULATION_RNDS_DISABLED, REJECTED_WITHOUT_CODE, blockReasonText, regulationRndsErrorText } from "../lib/regulationRndsErrors";
 import { DataTable, type Column } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
 import { KeyValue } from "../components/KeyValue";
@@ -53,7 +53,7 @@ const reasonFilterLabel = (code: string) => (code === SKELETON_FILTER ? SKELETON
 // Motivos e recusas, um por linha. O recusado sem código ganha frase própria (D7); códigos numa linha que não está recusada são da
 // última recusa (D8: reenvio ou recusa de DELETE na reconciliação).
 function reasonLines(i: RegulationRndsSync): string[] {
-  const lines = i.blocked_reasons.map(regulationRndsErrorText);
+  const lines = i.blocked_reasons.map(blockReasonText);
   if (i.status === "rejected" && i.last_error_codes.length === 0) lines.push(REJECTED_WITHOUT_CODE);
   const prefix = i.status === "rejected" ? "" : LAST_REFUSAL;
   for (const code of i.last_error_codes) lines.push(prefix + regulationRndsErrorText(code));

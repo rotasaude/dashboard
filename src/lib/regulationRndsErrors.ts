@@ -37,3 +37,10 @@ export function regulationRndsErrorText(code: string): string {
   }
   return Object.hasOwn(REGULATION_RNDS_ERRORS, code) ? REGULATION_RNDS_ERRORS[code] : `recusa da RNDS: ${code}`;
 }
+
+// Motivo de bloqueio é local (o dado parou antes do envio), não da RNDS: o desconhecido nunca vira "recusa da RNDS". O código volta cru.
+// Frase decidida pelo coordenador (2026-11-28).
+export function blockReasonText(code: string): string {
+  if (code.startsWith("skeleton:") || Object.hasOwn(REGULATION_RNDS_ERRORS, code)) return regulationRndsErrorText(code);
+  return `parado antes do envio: motivo não reconhecido por esta versão (${code})`;
+}
