@@ -8,6 +8,7 @@ import { featureDisabledKey, hasFeature } from "./features";
 import { cid10Problem, normalizeCid10 } from "./consultation";
 import { cityIsoDate, parseCityLocal } from "./format";
 import { fmtDueOn } from "./scheduling";
+import { REGULATION_RNDS_ERRORS } from "./regulationRndsErrors";
 
 export { NOMINAL_QUERY, COUNT_QUERY, STATIC_QUERY } from "./careLines";
 
@@ -431,6 +432,8 @@ export function regulationError(err: unknown): string {
       return body.hint === "exam_order" ? "este procedimento é exame: peça pelo pedido de exame da consulta" : "especialidade ou procedimento inválido";
     case "diagnosis_required":
       return path === "cid10" ? "informe o CID-10" : "informe o CIAP-2 (ou o CID-10, se a sua ocupação usa)";
+    case "invalid_cbo":
+      return REGULATION_RNDS_ERRORS.invalid_cbo;
     case "quantity_below_used":
       return typeof body.used === "number"
         ? `a quantidade não pode ficar abaixo do que já foi autorizado no mês (${body.used})`

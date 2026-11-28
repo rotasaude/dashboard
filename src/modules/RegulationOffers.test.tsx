@@ -70,7 +70,7 @@ describe("RegulationOffers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revisar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(mocked(api.createCareProvider)).toHaveBeenCalledWith({ name: "Clínica do Coração", cnes: "7654321",
-      kind: "contracted", active: true, ibge_code: null }));
+      kind: "contracted", active: true, ibge_code: null, default_performer_cbo: null }));
     fireEvent.click(await screen.findByRole("button", { name: "Novo prestador" }));
     text("Nome", "Ambulatório de Especialidades"); text("Tipo", "own");
     expect(screen.queryByLabelText("CNES")).toBeNull();
@@ -78,7 +78,7 @@ describe("RegulationOffers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revisar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(mocked(api.createCareProvider)).toHaveBeenLastCalledWith({ name: "Ambulatório de Especialidades", kind: "own",
-      health_unit_id: "u2", active: true }));
+      health_unit_id: "u2", active: true, default_performer_cbo: null }));
   });
 
   it("prestador: nome curto e rede própria sem unidade são recusados antes; unidade inativa não é oferecida", async () => {
@@ -115,7 +115,7 @@ describe("RegulationOffers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revisar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     expect(await screen.findByText("já existe prestador com este CNES")).not.toBeNull();
-    expect(mocked(api.updateCareProvider)).toHaveBeenCalledWith("pr2", { name: "Clínica do Coração", cnes: "1111111", kind: "contracted", active: true, ibge_code: null });
+    expect(mocked(api.updateCareProvider)).toHaveBeenCalledWith("pr2", { name: "Clínica do Coração", cnes: "1111111", kind: "contracted", active: true, ibge_code: null, default_performer_cbo: null });
     expect((screen.getByLabelText("CNES") as HTMLInputElement).value).toBe("1111111");
   });
 
@@ -164,7 +164,7 @@ describe("RegulationOffers", () => {
   it("mudar a quantidade abaixo do usado: 422 quantity_below_used fica no formulário", async () => {
     mocked(api.updateCareOffer).mockRejectedValue(new ApiError(422, { error: "quantity_below_used", used: 8 }, "x"));
     renderWithProviders(<RegulationOffers today={TODAY26} />);
-    fireEvent.click(within(await (await offersPanel()).findByRole("row", { name: /Ambulatório de Especialidades.*Cardiologia/ })).getByRole("button", { name: "Mudar quantidade" }));
+    fireEvent.click(within(await (await offersPanel()).findByRole("row", { name: /Ambulatório de Especialidades.*Cardiologia/ })).getByRole("button", { name: "Editar oferta" }));
     text("Quantidade no mês", "5");
     fireEvent.click(screen.getByRole("button", { name: "Revisar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
@@ -179,7 +179,7 @@ describe("RegulationOffers", () => {
     await (await offersPanel()).findByRole("row", { name: /Clínica do Coração/ });
     expect(screen.queryByRole("button", { name: "Nova oferta" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Novo prestador" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Mudar quantidade" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Editar oferta" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
     expect(mocked(api.listAllUnits)).not.toHaveBeenCalled();
   });

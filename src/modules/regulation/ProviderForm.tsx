@@ -8,6 +8,8 @@ import { createCareProvider, updateCareProvider } from "../../lib/api";
 import type { CareProvider, CareProviderInput, HealthUnitRow, ProviderKind } from "../../lib/api";
 import { withoutCaps } from "../../lib/attendance";
 import { cnesProblem, ibgeProblem, providerKindLabel, providerNameProblem, regulationError } from "../../lib/regulation";
+import { cboOf } from "../../lib/regulationRnds";
+import { REGULATION_RNDS_ERRORS } from "../../lib/regulationRndsErrors";
 import { SensitiveAction } from "../../components/SensitiveAction";
 import { buttonStyle, inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, box, checkLabel, fieldLabel, form, row } from "../exams/styles";
@@ -15,6 +17,7 @@ import { fieldBox, fieldsetStyle, hintStyle } from "./styles";
 
 const KINDS: ProviderKind[] = [ "own", "contracted", "consortium", "ppi" ];
 const OWN_NOTE = "O CNES do prestador da rede própria é o da unidade escolhida.";
+const CBO_HINT = "CBO usado quando nem a especialidade do pedido, nem o profissional da agenda, nem a oferta trazem um.";
 const KIND_NOTE = "O tipo não muda depois de criado.";
 
 export function ProviderForm({ provider, units, onSaved, onCancel, onGoToSecurity }: {
@@ -25,6 +28,7 @@ export function ProviderForm({ provider, units, onSaved, onCancel, onGoToSecurit
   const [ cnes, setCnes ] = useState(provider && provider.kind !== "own" ? provider.cnes ?? "" : "");
   const [ ibge, setIbge ] = useState(provider?.ibge_code ?? "");
   const [ unitId, setUnitId ] = useState(provider?.health_unit?.id ?? "");
+  const [ cbo, setCbo ] = useState(provider?.default_performer_cbo ?? "");
   const [ active, setActive ] = useState(provider?.active ?? true);
   const [ error, setError ] = useState<string | null>(null);
   const [ confirming, setConfirming ] = useState(false);
@@ -35,14 +39,15 @@ export function ProviderForm({ provider, units, onSaved, onCancel, onGoToSecurit
   const options = withoutCaps(units).filter((u) => u.active || u.id === provider?.health_unit?.id);
 
   function body(): CareProviderInput {
-    const base = { name: name.trim(), kind: kind as ProviderKind, active };
+    const base = { name: name.trim(), kind: kind as ProviderKind, active, default_performer_cbo: cbo.trim() === "" ? null : cboOf(cbo) };
     return own ? { ...base, health_unit_id: unitId } : { ...base, cnes: cnes.trim(), ibge_code: ibge.trim() === "" ? null : ibge.trim() };
   }
 
   function review() {
     const problem = providerNameProblem(name)
       ?? (kind === "" ? "escolha o tipo do prestador" : null)
-      ?? (own ? (unitId === "" ? "escolha a unidade da rede" : null) : (cnesProblem(cnes) ?? ibgeProblem(ibge)));
+      ?? (own ? (unitId === "" ? "escolha a unidade da rede" : null) : (cnesProblem(cnes) ?? ibgeProblem(ibge)))
+      ?? (cbo.trim() !== "" && cboOf(cbo) === null ? REGULATION_RNDS_ERRORS.invalid_cbo : null);
     if (problem) { setError(problem); return; }
     setConfirming(true);
   }
@@ -99,6 +104,13 @@ export function ProviderForm({ provider, units, onSaved, onCancel, onGoToSecurit
               <span style={hintStyle}>{OWN_NOTE}</span>
             </div>
           )}
+          <div style={fieldBox}>
+            <label style={fieldLabel}>
+              CBO do executante
+              <input value={cbo} inputMode="numeric" style={inputStyle} onChange={(e) => touch(setCbo)(e.target.value)} />
+            </label>
+            <span style={hintStyle}>{CBO_HINT}</span>
+          </div>
           <label style={checkLabel}>
             <input type="checkbox" checked={active} onChange={(e) => touch(setActive)(e.target.checked)} />
             Ativo

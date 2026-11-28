@@ -2,7 +2,7 @@
 // O municipal_admin cria e edita (toda escrita passa pelo step-up, nos formulários); o care_regulator só lê. A oferta traz
 // `used` e `available` calculados pelo api: a tela não recalcula saldo. Só a oferta do mês corrente (fuso da cidade) é
 // autorizável, então o mês padrão é o corrente; os meses seguintes ficam preparados e os passados, só para consulta.
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAllUnits, listCareOffers, listCareProviders } from "../lib/api";
 import type { CareOffer, CareProvider } from "../lib/api";
@@ -18,13 +18,14 @@ import { ProviderForm } from "./regulation/ProviderForm";
 import { OfferForm } from "./regulation/OfferForm";
 import { statusStyle } from "./regulation/styles";
 
-// `focus` (26c, Task 4) ainda não é usado: a tela de envio à RNDS já o passa, só ids e o mês.
-export function RegulationOffers({ today, onGoToSecurity }: {
-  today?: string; onGoToSecurity?(): void; focus?: { offerId?: string; providerId?: string; month?: string } | null
-} = {}) {
+type Focus = { offerId?: string; providerId?: string; month?: string } | null;
+// `focus` (26c): o atalho da tela de envio à RNDS leva só ids e o mês ("2026-11"); com o mês, a tela abre nele.
+export const OTHER_MONTH_TEXT = "a oferta do atalho é de outro mês — escolha o mês em Ver o mês, ou corrija o CBO padrão do prestador";
+
+export function RegulationOffers({ today, onGoToSecurity, focus }: { today?: string; onGoToSecurity?(): void; focus?: Focus } = {}) {
   return (
     <RegulationGate title="Prestadores e cotas" sub="prestadores, ofertas e cota mensal com saldo" allow={(r) => r.regulator || r.admin}>
-      {(roles) => <Body today={today} canWrite={roles.admin} onGoToSecurity={onGoToSecurity} />}
+      {(roles) => <Body today={today} canWrite={roles.admin} onGoToSecurity={onGoToSecurity} focus={focus ?? null} />}
     </RegulationGate>
   );
 }
@@ -40,10 +41,10 @@ export function soldOutText(n: number): string {
   return `${n} ${n === 1 ? "oferta esgotada" : "ofertas esgotadas"} neste mês`;
 }
 
-function Body({ today, canWrite, onGoToSecurity }: { today?: string; canWrite: boolean; onGoToSecurity?(): void }) {
+function Body({ today, canWrite, onGoToSecurity, focus }: { today?: string; canWrite: boolean; onGoToSecurity?(): void; focus: Focus }) {
   const day = today ?? cityIsoDate();
   const queryClient = useQueryClient();
-  const [ month, setMonth ] = useState(currentMonth(day));
+  const [ month, setMonth ] = useState(focus?.month && /^\d{4}-\d{2}$/.test(focus.month) ? focus.month : currentMonth(day));
   const providers = useQuery({ queryKey: [ REG_PROVIDERS_KEY ], queryFn: listCareProviders, ...STATIC_QUERY });
   const offers = useQuery({ queryKey: [ REG_OFFERS_KEY, month, "all" ], queryFn: () => listCareOffers({ month }), ...STATIC_QUERY });
   // As unidades só servem ao formulário do prestador da rede própria: quem só lê não as pede.
@@ -51,6 +52,19 @@ function Body({ today, canWrite, onGoToSecurity }: { today?: string; canWrite: b
   const [ providerEditor, setProviderEditor ] = useState<ProviderEditor>(null);
   const [ offerEditor, setOfferEditor ] = useState<OfferEditor>(null);
   const [ notice, setNotice ] = useState<string | null>(null);
+
+  // O atalho abre o editor uma vez, quando as duas leituras chegam (só quem escreve).
+  const focused = useRef(false);
+  useEffect(() => {
+    if (focused.current || !focus || !canWrite || !offers.data || !providers.data) return;
+    if (!focus.offerId && !focus.providerId) return;
+    focused.current = true;
+    const found = focus.offerId ? offers.data.find((o) => o.id === focus.offerId) : undefined;
+    if (found) { setOfferEditor(found); return; }
+    const prov = focus.providerId ? providers.data.find((p) => p.id === focus.providerId) : undefined;
+    if (prov) setProviderEditor(prov);
+    if (focus.offerId) setNotice(OTHER_MONTH_TEXT);
+  }, [ focus, canWrite, offers.data, providers.data ]);
 
   const openProvider = (next: ProviderEditor) => { setNotice(null); setOfferEditor(null); setProviderEditor(next); };
   const openOffer = (next: OfferEditor) => { setNotice(null); setProviderEditor(null); setOfferEditor(next); };
@@ -78,6 +92,7 @@ function Body({ today, canWrite, onGoToSecurity }: { today?: string; canWrite: b
                 { label: "CNES", w: "1fr", render: (p) => <span className="mono">{p.cnes || "—"}</span> },
                 { label: "Tipo", w: "1fr", render: (p) => providerKindLabel(p.kind) },
                 { label: "Unidade da rede", w: "1.6fr", render: (p) => p.health_unit?.name ?? "—" },
+                { label: "CBO do executante", w: "1fr", render: (p) => <span className="mono">{p.default_performer_cbo ?? "—"}</span> },
                 { label: "Situação", w: "90px", render: (p) => <Tag tone={p.active ? "ok" : "neutral"}>{p.active ? "ativo" : "inativo"}</Tag> },
                 ...(canWrite ? [ {
                   label: "Ação", w: "90px", card: "actions" as const,
@@ -123,6 +138,10 @@ function Body({ today, canWrite, onGoToSecurity }: { today?: string; canWrite: b
                     </span>
                   )
                 },
+                {
+                  label: "CBO do executante", w: "1fr",
+                  render: (o) => o.target.type === "specialty" ? "do alvo" : <span className="mono">{o.performer_cbo ?? "—"}</span>
+                },
                 { label: "Quantidade", w: "0.9fr", render: (o) => String(o.quantity) },
                 { label: "Usadas", w: "0.8fr", render: (o) => String(o.used) },
                 {
@@ -135,7 +154,7 @@ function Body({ today, canWrite, onGoToSecurity }: { today?: string; canWrite: b
                 },
                 ...(canWrite ? [ {
                   label: "Ação", w: "1.2fr", card: "actions" as const,
-                  render: (o: CareOffer) => <button type="button" style={secondaryButtonStyle} onClick={() => openOffer(o)}>Mudar quantidade</button>
+                  render: (o: CareOffer) => <button type="button" style={secondaryButtonStyle} onClick={() => openOffer(o)}>Editar oferta</button>
                 } ] : [])
               ]}
               rows={offers.data} rowKey={(o) => o.id} empty="nenhuma oferta neste mês"
