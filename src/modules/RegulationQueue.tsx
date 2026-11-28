@@ -49,10 +49,11 @@ export const FINISHED_STATUSES: string[] = [ "completed", "denied", "cancelled",
 
 const TYPES: RegulationType[] = [ "specialty", "procedure" ];
 
-export function RegulationQueue({ today }: { today?: string } = {}) {
+// `openRequestId` (26c): o atalho da tela de envio à RNDS abre o detalhe do pedido na entrada, como se a linha tivesse sido clicada.
+export function RegulationQueue({ today, openRequestId }: { today?: string; openRequestId?: string | null } = {}) {
   return (
     <RegulationGate title="Fila regulada" sub="pedidos por cor e espera, vencidos primeiro" allow={(r) => r.regulator}>
-      {() => <QueueBody today={today} />}
+      {() => <QueueBody today={today} openRequestId={openRequestId ?? null} />}
     </RegulationGate>
   );
 }
@@ -62,7 +63,7 @@ function bannerText(overdue: number | undefined): string | null {
   return overdue === 1 ? "1 pedido vencido" : `${overdue} pedidos vencidos`;
 }
 
-function QueueBody({ today }: { today?: string }) {
+function QueueBody({ today, openRequestId }: { today?: string; openRequestId: string | null }) {
   const { user } = useAuth();
   const day = today ?? cityIsoDate();
   const [ tabKey, setTabKey ] = useState<QueueTab>("pending");
@@ -70,7 +71,7 @@ function QueueBody({ today }: { today?: string }) {
   const [ color, setColor ] = useState<RiskColor | "">("");
   const [ type, setType ] = useState<RegulationType>("specialty");
   const [ target, setTarget ] = useState<RegulationTarget | null>(null);
-  const [ openId, setOpenId ] = useState<string | null>(null);
+  const [ openId, setOpenId ] = useState<string | null>(openRequestId);
   const [ notice, setNotice ] = useState<string | null>(null);
   const [ exporting, setExporting ] = useState(false);
   const [ exportError, setExportError ] = useState<string | null>(null);

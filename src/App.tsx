@@ -80,6 +80,8 @@ import { RegulationQueue } from "./modules/RegulationQueue";
 import { RegulationReturned } from "./modules/RegulationReturned";
 import { RegulationOffers } from "./modules/RegulationOffers";
 import { RegulationSettings } from "./modules/RegulationSettings";
+import { RegulationRnds } from "./modules/RegulationRnds";
+import { useRegulationHandoff, NO_REG_HANDOFF, type RegulationHandoff } from "./modules/regulation/useRegulationHandoff";
 import { PharmacyDispensing } from "./modules/PharmacyDispensing";
 import { PharmacyExternal } from "./modules/PharmacyExternal";
 import { PharmacyTransfers } from "./modules/PharmacyTransfers";
@@ -280,6 +282,7 @@ function ShellInner({ initialModule }: { initialModule?: ModuleId }) {
   const caps = useCapsHandoff(active);
   const omb = useOmbudsmanHandoff(active);
   const visit = useVisitHandoff(active);
+  const reg = useRegulationHandoff(active);
 
   let content;
   if (route.kind === "home") content = (
@@ -293,7 +296,7 @@ function ShellInner({ initialModule }: { initialModule?: ModuleId }) {
   else if (route.kind === "group") {
     const group = groups.find((g) => g.slug === route.slug);
     content = group ? <GroupCards group={group} catalog={CATALOG} go={goShell} /> : null;
-  } else content = renderModule(route.id, navigate, caps, omb, visit);
+  } else content = renderModule(route.id, navigate, caps, omb, visit, reg);
 
   return (
     <Shell
@@ -345,7 +348,7 @@ export function useOmbudsmanHandoff(active: ModuleId): OmbudsmanHandoff {
   return useMemo(() => ({ manifestationId, openManifestation: setManifestationId }), [ manifestationId ]);
 }
 
-export function renderModule(active: ModuleId, setActive: (id: ModuleId) => void, caps: CapsHandoff = NO_CAPS_HANDOFF, omb: OmbudsmanHandoff = NO_OMB_HANDOFF, visit: VisitHandoff = NO_VISIT_HANDOFF) {
+export function renderModule(active: ModuleId, setActive: (id: ModuleId) => void, caps: CapsHandoff = NO_CAPS_HANDOFF, omb: OmbudsmanHandoff = NO_OMB_HANDOFF, visit: VisitHandoff = NO_VISIT_HANDOFF, reg: RegulationHandoff = NO_REG_HANDOFF) {
   switch (active) {
     case "overview":       return <Overview onNavigate={setActive} />;
     case "ingestion":      return <Ingestion />;
@@ -447,10 +450,11 @@ export function renderModule(active: ModuleId, setActive: (id: ModuleId) => void
     case "zoo-settings": return <ZooSettings onGoToSecurity={() => setActive("security")} />;
     case "field-ovitraps": return <FieldOvitraps />;
     case "vector-stock-shortfalls": return <VectorStockShortfalls />;
-    case "regulation-queue": return <RegulationQueue />;
+    case "regulation-queue": return <RegulationQueue openRequestId={reg.target?.screen === "regulation-queue" ? reg.target.requestId : null} />;
     case "regulation-returned": return <RegulationReturned />;
-    case "regulation-offers": return <RegulationOffers onGoToSecurity={() => setActive("security")} />;
+    case "regulation-offers": return <RegulationOffers focus={reg.target?.screen === "regulation-offers" ? reg.target : null} onGoToSecurity={() => setActive("security")} />;
     case "regulation-settings": return <RegulationSettings onGoToSecurity={() => setActive("security")} />;
+    case "regulation-rnds": return <RegulationRnds onGoTo={(t) => { reg.open(t); setActive(t.screen); }} onGoToSecurity={() => setActive("security")} />;
     case "pharmacy-dispensing": return <PharmacyDispensing />;
     case "pharmacy-external": return <PharmacyExternal />;
     case "pharmacy-transfers": return <PharmacyTransfers />;

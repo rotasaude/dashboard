@@ -9,6 +9,7 @@ import { canUseTerritory } from "../lib/territoryRegistry";
 import { canUseCollectiveActivities, canUseHomeVisits } from "../lib/homeVisits";
 import { canUseSurveillance } from "../lib/surveillance";
 import { canUseRegulation } from "../lib/regulation";
+import { canUseRegulationRnds } from "../lib/regulationRnds";
 import { canUsePharmacy, canUseStockScreens } from "../lib/pharmacy";
 import { canUseDental, dentalRoles } from "../lib/dental";
 import { canUseVaccination } from "../lib/vaccination";
@@ -35,7 +36,7 @@ export type ModuleId =
   | "territory-team" | "territory-map" | "registry-status" | "territory-micro-areas"
   | "home-visit-day" | "home-visits-team" | "micro-area-assignments" | "who-to-visit" | "collective-activities" | "field-devices" | "field-devices-admin"
   | "surveillance-queue" | "surveillance-negatives" | "surveillance-reports" | "surveillance-panel" | "surveillance-diseases"
-  | "regulation-queue" | "regulation-returned" | "regulation-offers" | "regulation-settings"
+  | "regulation-queue" | "regulation-returned" | "regulation-offers" | "regulation-settings" | "regulation-rnds"
   | "pharmacy-dispensing" | "pharmacy-external" | "pharmacy-transfers" | "pharmacy-entries" | "pharmacy-stock" | "pharmacy-adjustments"
   | "pharmacy-alerts" | "pharmacy-urgency-shortfalls" | "pharmacy-admin"
   | "bnafar-status" | "bnafar-pending" | "external-exits" | "opening-import"
@@ -141,7 +142,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
     { id: "regulation-queue", label: "Fila regulada", icon: "⇉" },
     { id: "regulation-returned", label: "Encaminhamentos devolvidos", icon: "↩" },
     { id: "regulation-offers", label: "Prestadores e cotas", icon: "▣" },
-    { id: "regulation-settings", label: "Prazos e lista do enfermeiro", icon: "⏲" }
+    { id: "regulation-settings", label: "Prazos e lista do enfermeiro", icon: "⏲" },
+    { id: "regulation-rnds", label: "Envio à RNDS", icon: "⇪" }
   ]},
   { label: "Farmácia", items: [
     { id: "pharmacy-dispensing", label: "Dispensação", icon: "℞" },
@@ -519,6 +521,7 @@ export function navGroupsFor(
       if (item.id === "regulation-returned") return regOn && isProfessional && hasFeature(user, "clinical_record");
       if (item.id === "regulation-offers") return regOn && (isAdmin || isCareRegulator);
       if (item.id === "regulation-settings") return regOn && isAdmin;
+      if (item.id === "regulation-rnds") return canUseRegulationRnds(user) && (isAdmin || isCareRegulator);
       if (item.id === "zoo-campaigns" || item.id === "zoo-reports") return zooOn && zoo.reader;
       if (item.id === "zoo-settings") return zooOn && zoo.coordinator;
       if (item.id === "zoo-demands") return zooDemandsOn && zoo.team;

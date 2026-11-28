@@ -18,7 +18,10 @@ import { ProviderForm } from "./regulation/ProviderForm";
 import { OfferForm } from "./regulation/OfferForm";
 import { statusStyle } from "./regulation/styles";
 
-export function RegulationOffers({ today, onGoToSecurity }: { today?: string; onGoToSecurity?(): void } = {}) {
+// `focus` (26c, Task 4) ainda não é usado: a tela de envio à RNDS já o passa, só ids e o mês.
+export function RegulationOffers({ today, onGoToSecurity }: {
+  today?: string; onGoToSecurity?(): void; focus?: { offerId?: string; providerId?: string; month?: string } | null
+} = {}) {
   return (
     <RegulationGate title="Prestadores e cotas" sub="prestadores, ofertas e cota mensal com saldo" allow={(r) => r.regulator || r.admin}>
       {(roles) => <Body today={today} canWrite={roles.admin} onGoToSecurity={onGoToSecurity} />}
