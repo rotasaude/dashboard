@@ -24,23 +24,36 @@ export const REGULATION_RNDS_ERRORS: Record<string, string> = {
   not_retryable: "este pedido não está mais recusado nem com falha — a lista foi relida",
   invalid_priority: "o caráter de cada cor é urgência ou eletivo",
   invalid_cbo: "o CBO tem 6 dígitos",
-  invalid_sigtap: "o código SIGTAP tem 10 dígitos e precisa ser um procedimento regulável vigente",
+  invalid_sigtap: "o código SIGTAP é inválido, não é regulável ou não vale na competência atual: troque o código",
   invalid_requester_id: "o identificador do solicitante tem só dígitos, como o DATASUS informou",
   invalid_responsible_cns: "o CNS do responsável tem 15 dígitos e precisa ser válido",
   expected_version_required: "a tela não mandou a versão das configurações — recarregue a página"
 };
+
+// Prefixos da coluna Motivo (Q32). Código desconhecido: "recusa da RNDS: <código>" no recusado e "última recusa da RNDS: <código>" na
+// linha que não está recusada; código conhecido nesta linha: "última recusa: <frase>".
+export const RNDS_REFUSAL_PREFIX = "recusa da RNDS: ";
+export const LAST_REFUSAL_PREFIX = "última recusa: ";
+export const LAST_RNDS_REFUSAL_PREFIX = "última recusa da RNDS: ";
+
+const hasPhrase = (code: string) => code.startsWith("skeleton:") || Object.hasOwn(REGULATION_RNDS_ERRORS, code);
 
 // `skeleton:<caminho>` e `skeleton:<caminho>[<chave>]`: o esqueleto marca campo ausente ou valor fora da invariante.
 export function regulationRndsErrorText(code: string): string {
   if (code.startsWith("skeleton:")) {
     return `o documento não passou na conferência do padrão da RNDS (${code.slice("skeleton:".length)}) — avise a equipe do Rota Saúde`;
   }
-  return Object.hasOwn(REGULATION_RNDS_ERRORS, code) ? REGULATION_RNDS_ERRORS[code] : `recusa da RNDS: ${code}`;
+  return Object.hasOwn(REGULATION_RNDS_ERRORS, code) ? REGULATION_RNDS_ERRORS[code] : `${RNDS_REFUSAL_PREFIX}${code}`;
+}
+
+// Código da última recusa numa linha que não está recusada (D8, Q32): nunca "última recusa: recusa da RNDS: <código>".
+export function lastRefusalText(code: string): string {
+  return hasPhrase(code) ? `${LAST_REFUSAL_PREFIX}${regulationRndsErrorText(code)}` : `${LAST_RNDS_REFUSAL_PREFIX}${code}`;
 }
 
 // Motivo de bloqueio é local (o dado parou antes do envio), não da RNDS: o desconhecido nunca vira "recusa da RNDS". O código volta cru.
 // Frase decidida pelo coordenador (2026-11-28).
 export function blockReasonText(code: string): string {
-  if (code.startsWith("skeleton:") || Object.hasOwn(REGULATION_RNDS_ERRORS, code)) return regulationRndsErrorText(code);
+  if (hasPhrase(code)) return regulationRndsErrorText(code);
   return `parado antes do envio: motivo não reconhecido por esta versão (${code})`;
 }

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
 import {
-  alertLines, BLOCK_REASONS, canUseRegulationRnds, cboOf, draftOf, fixActions, fmtSigtap, isStale, miraStatusLabel, priorityLabel,
+  alertLines, BLOCK_REASONS, canUseRegulationRnds, cboOf, draftOf, fixActions, fmtSigtap, isStale, miraStatusLabel, pacedLine, priorityLabel,
   REASON_FILTERS, regulationRndsError, requestLink, requesterIdProblem, responsibleCnsProblem, rndsRoles, settingsBody, settingsFieldOf,
   settingsProblems, sigtapOf, syncStatusLabel, syncStatusTone, totals
 } from "./regulationRnds";
@@ -54,17 +54,22 @@ describe("faixa e totais", () => {
     const s = pausedStatus({ counts: { queued: 0, blocked: 0, rejected: 0, failed: 0, late: 1, accepted: 0 }, late_banner: true, initial_load_pending: 1 });
     expect(alertLines(s)).toEqual([
       `O envio à RNDS está parado. Falta: ${missingPhrase("credential_unauthorized:rnds_regulation")}.`,
-      "1 pedido passou do prazo: mudou e a RNDS não aceitou até as 23h do dia seguinte à mudança.",
-      "1 pedido na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. Só conta como atrasado depois de 72 horas na fila."
+      "1 pedido passou do prazo: mudou e a RNDS não aceitou até as 23h do dia seguinte à mudança."
     ]);
+    // A fila em lote é nota informativa, fora do alerta (m4).
+    expect(pacedLine(s)).toBe(
+      "1 pedido na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. Só conta como atrasado depois de 72 horas na fila."
+    );
     expect(alertLines(rndsStatus())).toEqual([]);
+    expect(pacedLine(rndsStatus())).toBeNull();
   });
   it("atraso e faixa lenta no plural; vários motivos faltando se unem com ponto e vírgula", () => {
     const s = lateStatus({ initial_load_pending: 120, usable: false, missing: [ "ibge_code_missing", "uf_missing" ] });
     const lines = alertLines(s);
     expect(lines[0]).toBe(`O envio à RNDS está parado. Falta: ${missingPhrase("ibge_code_missing")}; ${missingPhrase("uf_missing")}.`);
     expect(lines[1]).toBe("3 pedidos passaram do prazo: mudaram e a RNDS não aceitou até as 23h do dia seguinte à mudança.");
-    expect(lines[2]).toBe(
+    expect(lines).toHaveLength(2);
+    expect(pacedLine(s)).toBe(
       "120 pedidos na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. Só contam como atrasados depois de 72 horas na fila."
     );
   });
@@ -109,7 +114,8 @@ describe("atalhos", () => {
   it("diagnóstico e cor: o regulador abre o pedido; o admin lê o texto", () => {
     const open = { label: "Abrir o pedido", target: { screen: "regulation-queue", requestId: "rr1" } };
     expect(fixActions(blockedSync([ "missing_diagnosis" ]), reg)[0]).toEqual(open);
-    expect(fixActions(blockedSync([ "missing_diagnosis" ]), admin)).toEqual([ { text: "a regulação devolve o pedido à unidade para completar" } ]);
+    // m1: a frase do motivo já diz quem corrige; o admin não ganha o mesmo texto de novo.
+    expect(fixActions(blockedSync([ "missing_diagnosis" ]), admin)).toEqual([]);
     expect(fixActions(blockedSync([ "missing_priority" ]), reg)).toEqual([ open ]);
     expect(fixActions(blockedSync([ "missing_priority" ]), admin)).toEqual([ { text: "o regulador decide a cor do pedido na fila" } ]);
   });

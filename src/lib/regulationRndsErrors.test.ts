@@ -1,6 +1,8 @@
 // src/lib/regulationRndsErrors.test.ts
 import { describe, expect, it } from "vitest";
-import { REGULATION_RNDS_DISABLED, REGULATION_RNDS_ERRORS, REJECTED_WITHOUT_CODE, blockReasonText, regulationRndsErrorText } from "./regulationRndsErrors";
+import {
+  REGULATION_RNDS_DISABLED, REGULATION_RNDS_ERRORS, REJECTED_WITHOUT_CODE, blockReasonText, lastRefusalText, regulationRndsErrorText
+} from "./regulationRndsErrors";
 
 const CODES = [
   "missing_diagnosis", "requester_unit_without_cnes", "performer_without_cnes", "patient_without_cpf_or_cns", "performer_cbo_missing",
@@ -21,6 +23,12 @@ describe("frases da regulação à RNDS", () => {
   it("frases fixas e decididas pelo coordenador", () => {
     expect(REGULATION_RNDS_ERRORS.missing_priority).toBe("falta a cor do pedido: o regulador ainda não decidiu e não há cor sugerida");
     expect(REGULATION_RNDS_ERRORS.external_absence_without_schedule).toBe("falta antiga, registrada sem o horário e o prestador: não pode ser enviada à RNDS");
+    expect(REGULATION_RNDS_ERRORS.invalid_sigtap).toBe("o código SIGTAP é inválido, não é regulável ou não vale na competência atual: troque o código");
+  });
+  it("Q32: última recusa com código conhecido leva a frase; com desconhecido, o código cru, sem prefixo dobrado", () => {
+    expect(lastRefusalText("EDS-MSG009")).toBe(`última recusa: ${REGULATION_RNDS_ERRORS["EDS-MSG009"]}`);
+    expect(lastRefusalText("EHR-ERR999")).toBe("última recusa da RNDS: EHR-ERR999");
+    expect(lastRefusalText("skeleton:Composition.title")).toBe(`última recusa: ${regulationRndsErrorText("skeleton:Composition.title")}`);
   });
   it("o esqueleto cita o caminho inteiro, com a chave, e serve a valor errado", () => {
     expect(regulationRndsErrorText("skeleton:Appointment.start[app-2]")).toContain("(Appointment.start[app-2])");

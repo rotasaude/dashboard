@@ -14,7 +14,9 @@ import {
   canUseRegulationRnds, isStale, miraStatusLabel, regulationRndsError, requestLink, rndsRoles, syncStatusLabel, syncStatusTone, totals,
   type FixTarget, type RndsRoles
 } from "../lib/regulationRnds";
-import { REGULATION_RNDS_DISABLED, REJECTED_WITHOUT_CODE, blockReasonText, regulationRndsErrorText } from "../lib/regulationRndsErrors";
+import {
+  REGULATION_RNDS_DISABLED, REJECTED_WITHOUT_CODE, blockReasonText, lastRefusalText, regulationRndsErrorText
+} from "../lib/regulationRndsErrors";
 import { DataTable, type Column } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
 import { KeyValue } from "../components/KeyValue";
@@ -28,14 +30,17 @@ import { RndsAlertBand } from "./regulation/RndsAlertBand";
 import { RndsFixCell } from "./regulation/RndsFixCell";
 import { RndsSettingsSummary } from "./regulation/RndsSettingsSummary";
 
-// Frases (proposta).
+// Frases (proposta; a nota da lista e os rótulos do Envio são da Q32).
 const LIST_NOTE =
-  "A lista não mostra o paciente. Corrija o dado de origem pelo atalho: o pedido parado volta à fila sozinho na verificação de hora em hora, " +
-  "e o recusado volta quando o dado muda.";
+  "A lista não mostra o paciente. Corrija o dado de origem pelo atalho. " +
+  "O pedido parado volta à fila sozinho, na verificação de hora em hora, depois que o dado é corrigido. " +
+  "A falta antiga, registrada sem horário e prestador, fica parada. " +
+  "E o recusado volta quando o dado muda.";
+const DESIRED_LABEL = "situação a enviar: ";
+const SENT_LABEL = "última situação aceita pela RNDS: ";
 const RETRY_DESCRIPTION =
   "Reenvia o mesmo documento, sem mudar o conteúdo. Use quando a recusa foi passageira. Se o dado estava errado, corrija a origem: o pedido volta sozinho.";
 const PAUSED_NOTE = "o envio está parado — resolva o que falta na faixa acima";
-const LAST_REFUSAL = "última recusa: ";
 const retriedText = (ref: string) => `Pedido ${ref} de volta à fila de envio.`;
 const attemptsText = (n: number) => `${n} ${n === 1 ? "tentativa" : "tentativas"}`;
 
@@ -51,17 +56,17 @@ const canRetry = (i: RegulationRndsSync) => i.status === "rejected" || i.status 
 const reasonFilterLabel = (code: string) => (code === SKELETON_FILTER ? SKELETON_FILTER_LABEL : regulationRndsErrorText(code));
 
 // Motivos e recusas, um por linha. O recusado sem código ganha frase própria (D7); códigos numa linha que não está recusada são da
-// última recusa (D8: reenvio ou recusa de DELETE na reconciliação).
+// última recusa (D8: reenvio ou recusa de DELETE na reconciliação; frase da Q32).
 function reasonLines(i: RegulationRndsSync): string[] {
   const lines = i.blocked_reasons.map(blockReasonText);
   if (i.status === "rejected" && i.last_error_codes.length === 0) lines.push(REJECTED_WITHOUT_CODE);
-  const prefix = i.status === "rejected" ? "" : LAST_REFUSAL;
-  for (const code of i.last_error_codes) lines.push(prefix + regulationRndsErrorText(code));
+  const refusal = i.status === "rejected" ? regulationRndsErrorText : lastRefusalText;
+  for (const code of i.last_error_codes) lines.push(refusal(code));
   if (i.status === "failed") lines.push(attemptsText(i.attempts));
   return lines;
 }
 
-export function RegulationRnds({ onGoTo, onGoToSecurity }: { now?: Date; onGoTo?(t: FixTarget): void; onGoToSecurity?(): void } = {}) {
+export function RegulationRnds({ onGoTo, onGoToSecurity }: { onGoTo?(t: FixTarget): void; onGoToSecurity?(): void } = {}) {
   return (
     <RegulationGate title="Envio à RNDS" sub="pedidos aceitos, parados e recusados pela RNDS" allow={(r) => r.admin || r.regulator}>
       {() => <Body onGoTo={onGoTo} onGoToSecurity={onGoToSecurity} />}
@@ -135,13 +140,13 @@ function RndsBody({ roles, onGoTo, onGoToSecurity }: { roles: RndsRoles; onGoTo?
           <Tag tone={syncStatusTone(i.status)}>{syncStatusLabel(i.status)}</Tag>
           {i.late && <Tag tone="down">atrasado</Tag>}
         </div>
-        <span style={muted}>{`desejada: ${miraStatusLabel(i.desired_status)}`}</span>
-        <span style={muted}>{`enviada: ${miraStatusLabel(i.sent_status)}`}</span>
+        <span style={muted}>{`${DESIRED_LABEL}${miraStatusLabel(i.desired_status)}`}</span>
+        <span style={muted}>{`${SENT_LABEL}${miraStatusLabel(i.sent_status)}`}</span>
       </div>
     ) },
     { label: "Motivo", w: "2.2fr", render: (i) => {
       const lines = reasonLines(i);
-      return lines.length === 0 ? "—" : <div style={cell}>{lines.map((l) => <span key={l}>{l}</span>)}</div>;
+      return lines.length === 0 ? "—" : <div style={cell}>{lines.map((l, idx) => <span key={`${idx}:${l}`}>{l}</span>)}</div>;
     } },
     { label: "Datas", w: "1.2fr", render: (i) => (
       <div style={cell}>

@@ -8,7 +8,7 @@ import { ApiError, type RegulationRndsPage, type RegulationRndsSync } from "../l
 import { RegulationRnds } from "./RegulationRnds";
 import { renderWithProviders } from "../test/campaignFixtures";
 import {
-  NOW26C, blockedSync, failedSync, lateStatus, pausedStatus, rejectedSync, rndsSettings, rndsStatus, rndsSync, rndsUser
+  blockedSync, failedSync, lateStatus, pausedStatus, rejectedSync, rndsSettings, rndsStatus, rndsSync, rndsUser
 } from "../test/regulationRndsFixtures";
 import { DEFAULT_SIGTAP_TEXT, REASON_FILTERS, SKELETON_FILTER_LABEL, alertLines, regulationRndsError } from "../lib/regulationRnds";
 import { REGULATION_RNDS_DISABLED, REGULATION_RNDS_ERRORS, REJECTED_WITHOUT_CODE, regulationRndsErrorText } from "../lib/regulationRndsErrors";
@@ -25,14 +25,15 @@ const totalOf = (label: string) => within(screen.getByRole("group", { name: "Tot
 const SUMMARY = "Como os pedidos vão à RNDS";
 const SETTINGS_LINK = "Abrir Prazos e lista do enfermeiro";
 const LIST_NOTE =
-  "A lista não mostra o paciente. Corrija o dado de origem pelo atalho: o pedido parado volta à fila sozinho na verificação de hora em hora, " +
-  "e o recusado volta quando o dado muda.";
+  "A lista não mostra o paciente. Corrija o dado de origem pelo atalho. " +
+  "O pedido parado volta à fila sozinho, na verificação de hora em hora, depois que o dado é corrigido. " +
+  "A falta antiga, registrada sem horário e prestador, fica parada. E o recusado volta quando o dado muda.";
 const PAUSED_NOTE = "o envio está parado — resolva o que falta na faixa acima";
 // O api nunca manda dado de pessoa; se mandasse, a tela não o mostraria (só o `request_ref` e os códigos).
 const LEAK = { patient: { display_name: "Joana Lima" }, cpf: "12345678909", cns: "898001160660761", cid10: "I209" } as unknown as Partial<RegulationRndsSync>;
 
 function render(onGoTo = vi.fn()) {
-  renderWithProviders(<RegulationRnds now={NOW26C} onGoTo={onGoTo} />);
+  renderWithProviders(<RegulationRnds onGoTo={onGoTo} />);
   return onGoTo;
 }
 async function openRetry(ref: string) {
@@ -76,6 +77,26 @@ describe("RegulationRnds", () => {
 
     for (const leak of [ "Joana", "12345678909", "898001160660761", "I209" ]) expect(document.body.textContent).not.toContain(leak);
     expect(screen.queryAllByRole("button", { name: /Reenviar/ })).toHaveLength(0);
+  });
+
+  it("m4: a fila em lote é nota informativa, fora da faixa de alerta; atraso e envio parado ficam no alerta", async () => {
+    const PACED = "5 pedidos na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. " +
+      "Só contam como atrasados depois de 72 horas na fila.";
+    mocked(api.getRegulationRndsStatus).mockResolvedValue(lateStatus({ initial_load_pending: 5 }));
+    render();
+    const band = await screen.findByRole("alert");
+    expect(band.textContent).toContain("3 pedidos passaram do prazo");
+    expect(band.textContent).not.toContain("fila de envio em lote");
+    expect((await screen.findByRole("status")).textContent).toBe(PACED);
+
+    // Só a fila em lote: nada de alerta.
+    cleanup();
+    mocked(api.getRegulationRndsStatus).mockResolvedValue(rndsStatus({ initial_load_pending: 1 }));
+    render();
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "1 pedido na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. Só conta como atrasado depois de 72 horas na fila."
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("o regulador abre o pedido pelo request_ref e vê o resumo das configurações; o admin não", async () => {
@@ -195,6 +216,9 @@ describe("RegulationRnds", () => {
     render();
     expect(within(await rowOf("AAAA0001")).getByText(REJECTED_WITHOUT_CODE)).not.toBeNull();
     expect(within(await rowOf("BBBB0002")).getByText(`última recusa: ${REGULATION_RNDS_ERRORS["EDS-MSG009"]}`)).not.toBeNull();
+    // Q32: os rótulos da coluna Envio.
+    expect(within(await rowOf("BBBB0002")).getByText("situação a enviar: pendente")).not.toBeNull();
+    expect(within(await rowOf("BBBB0002")).getByText("última situação aceita pela RNDS: pendente")).not.toBeNull();
     expect(within(await rowOf("CCCC0003")).getByText("30 tentativas")).not.toBeNull();
     const sending = await rowOf("DDDD0004");
     expect(within(sending).getByText("enviando")).not.toBeNull();
@@ -288,12 +312,20 @@ describe("RegulationRnds", () => {
       blockedSync([ "skeleton:Appointment.start[app-2]" ], { id: "s1", request_ref: "AAAA0001" }),
       rejectedSync([ "EHR-ERR999" ], { id: "s2", request_ref: "BBBB0002" }),
       blockedSync([ "performer_on_vacation" ], { id: "s4", request_ref: "DDDD0004" }),
-      rndsSync({ id: "s3", request_ref: "CCCC0003", status: "paused_by_platform" })
+      rndsSync({ id: "s3", request_ref: "CCCC0003", status: "paused_by_platform" }),
+      rndsSync({ id: "s5", request_ref: "EEEE0005", status: "queued", last_error_codes: [ "EHR-ERR999" ] }),
+      rejectedSync([ "EHR-ERR777", "EHR-ERR777" ], { id: "s6", request_ref: "FFFF0006" })
     ]));
     render();
     const skeleton = within(await rowOf("AAAA0001")).getByText(regulationRndsErrorText("skeleton:Appointment.start[app-2]"));
     expect(skeleton.textContent).toContain("Appointment.start[app-2]");
     expect(within(await rowOf("BBBB0002")).getByText("recusa da RNDS: EHR-ERR999")).not.toBeNull();
+    // Q32: fora do recusado, o código desconhecido fica "última recusa da RNDS: <código>", nunca com o prefixo dobrado.
+    const queued = await rowOf("EEEE0005");
+    expect(within(queued).getByText("última recusa da RNDS: EHR-ERR999")).not.toBeNull();
+    expect(within(queued).queryByText(/última recusa: recusa da RNDS/)).toBeNull();
+    // T7-M4: duas linhas iguais no Motivo aparecem as duas (chaves únicas).
+    expect(within(await rowOf("FFFF0006")).getAllByText("recusa da RNDS: EHR-ERR777")).toHaveLength(2);
     expect(within(await rowOf("CCCC0003")).getByText("paused_by_platform")).not.toBeNull();
     // Motivo de bloqueio é local, não da RNDS: o inventado ganha a frase neutra, com o código cru.
     const invented = await rowOf("DDDD0004");

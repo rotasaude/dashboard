@@ -1,7 +1,7 @@
 // Módulo 26c (envio da regulação à RNDS, MIRA): regras de tela. Portão, rótulos, faixa, atalhos, formato e configurações.
 // Nada aqui carrega dado de pessoa: a lista identifica o pedido só pelo `request_ref`. Código desconhecido aparece cru.
 import { ApiError, errorCode } from "./api";
-import type { MiraPriority, RegulationRndsSettings, RegulationRndsSettingsInput, RegulationRndsStatus, RegulationRndsSync, RiskColor } from "./api";
+import type { MiraPriority, RegulationRndsBlockReason, RegulationRndsSettings, RegulationRndsSettingsInput, RegulationRndsStatus, RegulationRndsSync, RiskColor } from "./api";
 import { featureDisabledKey, hasFeature } from "./features";
 import { missingPhrase } from "./integrations";
 import { isValidCns } from "./professionals";
@@ -65,7 +65,7 @@ export function priorityLabel(code: string | null | undefined): string {
 export const BLOCK_REASONS = [
   "missing_diagnosis", "requester_unit_without_cnes", "performer_without_cnes", "patient_without_cpf_or_cns",
   "performer_cbo_missing", "specialty_without_sigtap", "missing_priority", "external_absence_without_schedule"
-] as const;
+] as const satisfies readonly RegulationRndsBlockReason[];
 export const SKELETON_FILTER = "skeleton";
 export const SKELETON_FILTER_LABEL = "documento fora do padrão";
 export const REASON_FILTERS: string[] = [ ...BLOCK_REASONS, SKELETON_FILTER ];
@@ -73,6 +73,7 @@ export const REASON_FILTERS: string[] = [ ...BLOCK_REASONS, SKELETON_FILTER ];
 // ─── Faixa e totais ────────────────────────────────────────────────────────
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
+// O que vai no alerta: envio parado e prazo vencido. A fila em lote é informativa e fica fora (`pacedLine`).
 export function alertLines(s: RegulationRndsStatus): string[] {
   const lines: string[] = [];
   if (!s.usable) lines.push(`O envio à RNDS está parado. Falta: ${s.missing.map(missingPhrase).join("; ")}.`);
@@ -80,14 +81,15 @@ export function alertLines(s: RegulationRndsStatus): string[] {
     const n = s.counts.late;
     lines.push(`${n} ${plural(n, "pedido passou do prazo: mudou", "pedidos passaram do prazo: mudaram")} e a RNDS não aceitou até as 23h do dia seguinte à mudança.`);
   }
-  if (s.initial_load_pending > 0) {
-    const n = s.initial_load_pending;
-    lines.push(
-      `${n} ${plural(n, "pedido", "pedidos")} na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. ` +
-      `${plural(n, "Só conta como atrasado", "Só contam como atrasados")} depois de 72 horas na fila.`
-    );
-  }
   return lines;
+}
+
+// Fila em lote (Q26, Q29): efeito esperado de uma carga ou de salvar uma configuração. Nota informativa, não alerta.
+export function pacedLine(s: RegulationRndsStatus): string | null {
+  const n = s.initial_load_pending;
+  if (n <= 0) return null;
+  return `${n} ${plural(n, "pedido", "pedidos")} na fila de envio em lote (carga inicial ou mudança de configuração), no ritmo de 60 por minuto. ` +
+    `${plural(n, "Só conta como atrasado", "Só contam como atrasados")} depois de 72 horas na fila.`;
 }
 
 export function totals(s: RegulationRndsStatus): { label: string; value: number }[] {
@@ -110,7 +112,6 @@ const ADMIN_CHECKS_UNIT = "o administrador da cidade confere a unidade na import
 const ADMIN_SWAPS_SIGTAP = "o administrador da cidade troca o SIGTAP em Prazos e lista do enfermeiro";
 const ADMIN_CBO = "o administrador da cidade informa o CBO na oferta ou no prestador";
 const ADMIN_PRIORITY = "o regulador decide a cor do pedido na fila";
-const ADMIN_RETURNS = "a regulação devolve o pedido à unidade para completar";
 
 export function requestLink(item: RegulationRndsSync, roles: RndsRoles): FixTarget | null {
   return roles.regulator ? { screen: "regulation-queue", requestId: item.regulation_request_id } : null;
@@ -136,7 +137,8 @@ function reasonFixes(code: string, item: RegulationRndsSync): { admin: FixAction
     case "specialty_without_sigtap":
       return { admin: [ { label: "Abrir Prazos e lista do enfermeiro", target: { screen: "regulation-settings" } } ], regulator: [ { text: ADMIN_SWAPS_SIGTAP } ] };
     case "missing_diagnosis":
-      return { admin: [ { text: ADMIN_RETURNS } ], regulator: [ open ] };
+      // A frase do motivo já diz quem corrige (m1): o admin não ganha texto repetido.
+      return { admin: [], regulator: [ open ] };
     case "missing_priority":
       return { admin: [ { text: ADMIN_PRIORITY } ], regulator: [ open ] };
     default:
