@@ -14,7 +14,8 @@ export type FeatureKey =
   | "sanitary_transport" | "tfd" | "psychosocial_care" | "urgency_care" | "waiting_room_display"
   | "urgency_stock_deduction" | "ombudsman" | "ombudsman_anonymous_web" | "home_visits" | "collective_activities"
   | "vector_control" | "zoonoses"
-  | "bnafar" | "bnafar_medications" | "bnafar_vector_supplies" | "bnafar_vaccines" | "bnafar_mock";
+  | "bnafar" | "bnafar_medications" | "bnafar_vector_supplies" | "bnafar_vaccines" | "bnafar_mock"
+  | "rnds_regulation";
 
 export const FEATURE_DISABLED_MESSAGE = "esta funcionalidade está desligada para a cidade";
 
@@ -78,7 +79,9 @@ const FEATURE_LABEL: Record<string, string> = {
   bnafar_medications: "BNAFAR: medicamentos",
   bnafar_vector_supplies: "BNAFAR: endemias e zoonoses",
   bnafar_vaccines: "BNAFAR: vacinas",
-  bnafar_mock: "BNAFAR simulado"
+  bnafar_mock: "BNAFAR simulado",
+  // Módulo 26c (contrato §5): envio dos pedidos regulados à RNDS (MIRA); exige care_regulation, credencial rnds_regulation, IBGE e UF.
+  rnds_regulation: "Envio da regulação à RNDS"
 };
 
 export function sessionFeatures(user: { features?: unknown } | null | undefined): string[] {

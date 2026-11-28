@@ -1248,7 +1248,7 @@ const PRODUCTION_BASE = import.meta.env.VITE_PRODUCTION_BASE || "/production";
 
 export type RecordMode = "off" | "integrated" | "record";
 // Módulo 29 (D1; V1): a credencial rnds é um certificado A1, não usuário e senha.
-export type CredentialKind = "ledi" | "cadsus" | "rnds" | "bnafar";
+export type CredentialKind = "ledi" | "cadsus" | "rnds" | "bnafar" | "rnds_regulation";
 export type CredentialCheckStatus = "ok" | "unauthorized" | "unreachable" | "error";
 
 export interface IntegrationCredential {
@@ -4597,7 +4597,7 @@ export function updateLocalDisease(id: string, input: Partial<LocalDiseaseInput>
 const REGULATION_BASE = import.meta.env.VITE_REGULATION_BASE || "/regulation";
 const regPath = (...parts: string[]) => [ REGULATION_BASE, ...parts.map(encodeURIComponent) ].join("/");
 // Sempre com corpo (`{}` no DELETE do rascunho): o jsonFetch só põe o Content-Type quando há corpo.
-const regWrite = (method: "POST" | "PATCH" | "DELETE", body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
+const regWrite = (method: "POST" | "PATCH" | "PUT" | "DELETE", body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export const REGULATION_PAGE_SIZE = 50;
 
@@ -4646,13 +4646,23 @@ export interface CareProvider {
   id: string; name: string; cnes: string | null; kind: ProviderKind | string; health_unit: { id: string; name: string } | null; active: boolean;
   // Módulo 30 (D13): município do prestador (7 dígitos), que liga o agendamento ao destino do transporte; nulo para `own`.
   ibge_code: string | null;
+  // Módulo 26c (Q12): CBO padrão do executante deste prestador (6 dígitos); nulo = sem padrão.
+  default_performer_cbo: string | null;
 }
-export interface CareProviderInput { name: string; cnes?: string; kind: ProviderKind; health_unit_id?: string | null; active: boolean; ibge_code?: string | null }
+export interface CareProviderInput {
+  name: string; cnes?: string; kind: ProviderKind; health_unit_id?: string | null; active: boolean; ibge_code?: string | null;
+  default_performer_cbo?: string | null;
+}
 export interface CareOffer {
   id: string; provider: { id: string; name: string; kind: ProviderKind | string };
   target: RegulationTarget; month: string; quantity: number; used: number; available: number;
+  // Módulo 26c (Q12): CBO do executante desta oferta; nulo = usa o padrão do prestador.
+  performer_cbo: string | null;
 }
-export interface CareOfferInput { provider_id: string; target_type: RegulationType; target_code: string; month: string; quantity: number }
+// `performer_cbo` ausente no POST = o api herda o do mês anterior (mesmo prestador e alvo); `null` = não herda.
+export interface CareOfferInput {
+  provider_id: string; target_type: RegulationType; target_code: string; month: string; quantity: number; performer_cbo?: string | null;
+}
 export interface RiskDeadlines { red: number; yellow: number; green: number; blue: number }
 export interface NurseItem { target_type: RegulationType; target_code: string; name: string }
 
@@ -4786,8 +4796,9 @@ export function createCareOffer(input: CareOfferInput): Promise<CareOffer> {
   return jsonFetch<CareOffer>(regPath("admin", "offers"), regWrite("POST", input));
 }
 
-export function updateCareOffer(id: string, quantity: number): Promise<CareOffer> {
-  return jsonFetch<CareOffer>(regPath("admin", "offers", id), regWrite("PATCH", { quantity }));
+// Módulo 26c (Q12): o PATCH leva só as chaves que vêm; o api aceita mudar só o CBO.
+export function updateCareOffer(id: string, input: { quantity?: number; performer_cbo?: string | null }): Promise<CareOffer> {
+  return jsonFetch<CareOffer>(regPath("admin", "offers", id), regWrite("PATCH", input));
 }
 
 export function getRiskDeadlines(): Promise<RiskDeadlines> {
@@ -4808,6 +4819,76 @@ export function addNurseItem(input: { target_type: RegulationType; target_code: 
 
 export async function removeNurseItem(item: { target_type: RegulationType; target_code: string }): Promise<void> {
   await jsonFetch<void>(regPath("admin", "nurse_items"), regWrite("DELETE", item));
+}
+
+// ─── Envio da regulação à RNDS (módulo 26c; contrato 2026-11-25 §1, §3–§6) ───
+// Listas em envelope `{ items, next_before }` (ausente = vazio). Na URL só `status`, `reason` e o cursor; nunca dado de pessoa.
+// A lista não traz paciente, CID, alvo nem payload: o `request_ref` (8 hex) identifica o pedido.
+
+export type RndsSyncStatus = "idle" | "queued" | "sending" | "blocked" | "rejected" | "failed" | "excluded" | "erased";
+export type MiraStatus = "pending" | "returned-to-requester" | "booked" | "attended" | "cancelled" | "absence" | "excluded";
+// Mais `skeleton:<campo>` e `skeleton:<campo>[<chave>]` (campo ausente ou valor fora da invariante).
+// Nome próprio: `RndsBlockReason` já é o da vacina (29).
+export type RegulationRndsBlockReason =
+  | "missing_diagnosis" | "requester_unit_without_cnes" | "performer_without_cnes" | "patient_without_cpf_or_cns"
+  | "performer_cbo_missing" | "specialty_without_sigtap" | "missing_priority" | "external_absence_without_schedule";
+export type MiraPriority = "urgent" | "routine";
+// `accepted` = linhas `idle` com documento aceito; `queued` já soma `sending`; `late` é o prazo já vencido.
+export interface RegulationRndsCounts { queued: number; blocked: number; rejected: number; failed: number; late: number; accepted: number }
+// `usable`/`missing` dizem se o envio está parado (Q10); `initial_load_pending` = carga inicial e reenfileiramento em massa (Q26).
+export interface RegulationRndsStatus {
+  usable: boolean; missing: string[]; counts: RegulationRndsCounts; late_banner: boolean; initial_load_pending: number;
+}
+export interface RegulationRndsSync {
+  id: string; regulation_request_id: string; request_ref: string;
+  status: RndsSyncStatus | (string & {}); desired_status: MiraStatus | (string & {}) | null; sent_status: MiraStatus | (string & {}) | null;
+  blocked_reasons: string[]; last_error_codes: string[]; attempts: number;
+  enqueued_at: string; last_accepted_at: string | null; next_attempt_at: string | null; late: boolean;
+  // `offer_month` vem "YYYY-MM-01"; o `CareOffer.month` é "YYYY-MM": compare por `slice(0, 7)`.
+  fix: { offer_id: string | null; provider_id: string | null; unit_id: string | null; offer_month: string | null; settings: boolean };
+}
+export interface RegulationRndsPage { items: RegulationRndsSync[]; next_before: string | null }
+// Linha única; `default_sigtap` (0301010072) vale para todo CBO sem entrada e só é lido.
+export interface RegulationRndsSettings {
+  priority_by_color: Record<RiskColor, MiraPriority>; specialty_sigtap: Record<string, string>; default_sigtap: string;
+  send_external: boolean; version: number;
+}
+export type RegulationRndsSettingsInput = Omit<RegulationRndsSettings, "version" | "default_sigtap"> & { expected_version: number };
+
+export function getRegulationRndsStatus(): Promise<RegulationRndsStatus> {
+  return jsonFetch<RegulationRndsStatus>(regPath("rnds", "status"));
+}
+
+export async function listRegulationRndsSyncs(q: { status?: string | null; reason?: string | null; before?: string | null }): Promise<RegulationRndsPage> {
+  const p = new URLSearchParams();
+  if (q.status) p.set("status", q.status);
+  if (q.reason) p.set("reason", q.reason);
+  if (q.before) p.set("before", q.before);
+  const r = await jsonFetch<Partial<RegulationRndsPage>>(withQuery(regPath("rnds", "syncs"), p));
+  return { items: r.items ?? [], next_before: r.next_before ?? null };
+}
+
+export function retryRegulationRndsSync(id: string): Promise<RegulationRndsSync> {
+  return jsonFetch<RegulationRndsSync>(regPath("rnds", "syncs", id, "retry"), regWrite("POST", {}));
+}
+
+export function getRegulationRndsSettings(): Promise<RegulationRndsSettings> {
+  return jsonFetch<RegulationRndsSettings>(regPath("admin", "rnds_settings"));
+}
+
+export function updateRegulationRndsSettings(i: RegulationRndsSettingsInput): Promise<RegulationRndsSettings> {
+  return jsonFetch<RegulationRndsSettings>(regPath("admin", "rnds_settings"), regWrite("PUT", i));
+}
+
+// Certificado A1 em base64, senha, CNES, identificador do solicitante e CNS do responsável só no corpo; o nome do arquivo não sai da tela.
+export async function setRndsRegulationCredential(
+  file: Blob, password: string, requesterCnes: string, requesterId: string, responsibleCns: string
+): Promise<IntegrationCredential> {
+  const pfx_base64 = await readBase64(file);
+  return jsonFetch<IntegrationCredential>(`${INTEGRATIONS_BASE}/credentials/rnds_regulation`, {
+    method: "PUT",
+    body: JSON.stringify({ pfx_base64, pfx_password: password, requester_cnes: requesterCnes, requester_id: requesterId, responsible_cns: responsibleCns })
+  });
 }
 
 // ─── Farmácia e almoxarifado (módulo 27a, ADR 0045; contrato 2026-10-29 §2–§9, §13 H1–H12) ───

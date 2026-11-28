@@ -44,7 +44,7 @@ export function OfferForm({ offer, providers, today, onSaved, onCancel, onGoToSe
   }
 
   async function save() {
-    if (offer) { await updateCareOffer(offer.id, parseQuantity(quantity)); return; }
+    if (offer) { await updateCareOffer(offer.id, { quantity: parseQuantity(quantity) }); return; }
     await createCareOffer({
       provider_id: providerId, target_type: (target as RegulationTarget).type, target_code: (target as RegulationTarget).code,
       month, quantity: parseQuantity(quantity)

@@ -151,7 +151,7 @@ describe("cliente da regulação (contrato §3–§8)", () => {
     expect(Object.fromEntries(urlOf(2).searchParams)).toEqual({ month: "2026-10", target_code: "225120" });
     await createCareOffer({ provider_id: "pr1", target_type: "specialty", target_code: "225120", month: "2026-11", quantity: 10 });
     expect([ urlOf(3).pathname, bodyOf(3).quantity ]).toEqual([ "/regulation/admin/offers", 10 ]);
-    await updateCareOffer("of1", 12);
+    await updateCareOffer("of1", { quantity: 12 });
     expect([ urlOf(4).pathname, initOf(4).method, bodyOf(4) ]).toEqual([ "/regulation/admin/offers/of1", "PATCH", { quantity: 12 } ]);
     expect(await getRiskDeadlines()).toEqual({ red: 7, yellow: 30, green: 90, blue: 180 });
     await updateRiskDeadlines({ red: 5, yellow: 30, green: 90, blue: 180 });

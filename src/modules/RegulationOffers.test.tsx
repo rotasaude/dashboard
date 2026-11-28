@@ -170,7 +170,7 @@ describe("RegulationOffers", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     expect(await screen.findByText("a quantidade não pode ficar abaixo do que já foi autorizado no mês (8)")).not.toBeNull();
     expect((screen.getByLabelText("Quantidade no mês") as HTMLInputElement).value).toBe("5");
-    expect(mocked(api.updateCareOffer)).toHaveBeenCalledWith("of1", 5);
+    expect(mocked(api.updateCareOffer)).toHaveBeenCalledWith("of1", { quantity: 5 });
   });
 
   it("regulador lê sem botões e sem pedir as unidades", async () => {

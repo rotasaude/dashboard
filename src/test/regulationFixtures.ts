@@ -26,11 +26,11 @@ export function regCounts(over: Partial<RegulationCounts> = {}): RegulationCount
   return { pending: 12, overdue: 3, returned: 2, authorized: 5, external: 1, ...over };
 }
 export function provider(over: Partial<CareProvider> = {}): CareProvider {
-  return { id: "pr1", name: "Ambulatório de Especialidades", cnes: "2384310", kind: "own", health_unit: AMB_ESPEC, active: true, ibge_code: null, ...over };
+  return { id: "pr1", name: "Ambulatório de Especialidades", cnes: "2384310", kind: "own", health_unit: AMB_ESPEC, active: true, ibge_code: null, default_performer_cbo: null, ...over };
 }
 export function offer(over: Partial<CareOffer> = {}): CareOffer {
   return { id: "of1", provider: { id: "pr1", name: "Ambulatório de Especialidades", kind: "own" }, target: CARDIO, month: "2026-10",
-    quantity: 10, used: 8, available: 2, ...over };
+    quantity: 10, used: 8, available: 2, performer_cbo: null, ...over };
 }
 export function deadlines(over: Partial<RiskDeadlines> = {}): RiskDeadlines { return { red: 7, yellow: 30, green: 90, blue: 180, ...over }; }
 export function nurseItem(over: Partial<NurseItem> = {}): NurseItem {

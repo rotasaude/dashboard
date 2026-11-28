@@ -29,6 +29,7 @@ describe("features da sessão (contratos §1)", () => {
 
   it("rótulo conhecido em português; desconhecido sai como a chave", () => {
     expect(featureLabel("ledi_export")).toBe("Envio da produção ao e-SUS (LEDI)");
+    expect(featureLabel("rnds_regulation")).toBe("Envio da regulação à RNDS");
     expect(featureLabel("cadsus_lookup")).toBe("Consulta ao CADSUS na validação presencial");
     expect(featureLabel("clinical_record")).toBe("Prontuário da atenção primária");
     expect(hasFeature({ features: [ "clinical_record" ] }, "clinical_record")).toBe(true);
