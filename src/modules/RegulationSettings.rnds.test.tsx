@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(),
   getRiskDeadlines: vi.fn(), updateRiskDeadlines: vi.fn(), listNurseItems: vi.fn(), addNurseItem: vi.fn(), removeNurseItem: vi.fn(),
@@ -8,9 +9,10 @@ import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { RegulationSettings } from "./RegulationSettings";
 import { renderWithProviders } from "../test/campaignFixtures";
+import { AuthProvider } from "../lib/auth";
 import { CARDIO, ENDO, deadlines, regUser } from "../test/regulationFixtures";
 import { rndsSettings, rndsUser } from "../test/regulationRndsFixtures";
-import { DEFAULT_SIGTAP_TEXT, SEND_EXTERNAL_LABEL, SEND_EXTERNAL_WARNING } from "../lib/regulationRnds";
+import { DEFAULT_SIGTAP_TEXT, RNDS_SETTINGS_KEY, SEND_EXTERNAL_LABEL, SEND_EXTERNAL_WARNING } from "../lib/regulationRnds";
 import { REGULATION_RNDS_ERRORS } from "../lib/regulationRndsErrors";
 
 afterEach(cleanup);
@@ -117,6 +119,65 @@ describe("RegulationSettings — Envio à RNDS", () => {
       specialty_sigtap: { "225120": "0301010072" }, send_external: false, expected_version: 2
     });
     expect(mocked(api.getRegulationRndsSettings)).toHaveBeenCalledTimes(3);
+  });
+
+  it("I1: o rascunho feito na versão 1 não desfaz a versão 2 de outro admin: sai com expected_version 1 e recebe o 409", async () => {
+    mocked(api.getRegulationRndsSettings).mockResolvedValueOnce(rndsSettings()).mockResolvedValue(rndsSettings({ version: 2, send_external: true }));
+    mocked(api.updateRegulationRndsSettings).mockRejectedValueOnce(new ApiError(409, { error: "rnds_settings_changed" }, "x"));
+    const { client } = renderWithProviders(<RegulationSettings />);
+    await screen.findByText("225120");
+    fireEvent.change(screen.getByLabelText("Verde"), { target: { value: "urgent" } });
+    // Outro admin salvou a versão 2: a releitura chega com o rascunho aberto e não o refaz.
+    await act(async () => { await client.invalidateQueries({ queryKey: [ RNDS_SETTINGS_KEY ] }); });
+    expect(mocked(api.getRegulationRndsSettings)).toHaveBeenCalledTimes(2);
+    expect((screen.getByLabelText("Verde") as HTMLSelectElement).value).toBe("urgent");
+    save();
+    await confirm();
+    await waitFor(() => expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(1));
+    expect(mocked(api.updateRegulationRndsSettings).mock.calls[0][0].expected_version).toBe(1);
+    expect(await screen.findByText(REGULATION_RNDS_ERRORS.rnds_settings_changed)).not.toBeNull();
+    expect((screen.getByLabelText("Verde") as HTMLSelectElement).value).toBe("urgent");
+    // O próximo clique, só dele, vai com a versão da releitura do 409.
+    await waitFor(() => expect(mocked(api.getRegulationRndsSettings)).toHaveBeenCalledTimes(3));
+    expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(1);
+    await confirm();
+    await waitFor(() => expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(2));
+    expect(mocked(api.updateRegulationRndsSettings).mock.calls[1][0].expected_version).toBe(2);
+  });
+
+  it("I1: com a versão 1 no cache e a 2 no api, o formulário só abre com a leitura nova", async () => {
+    mocked(api.getRegulationRndsSettings).mockResolvedValue(rndsSettings({ version: 2, send_external: true }));
+    // Como o app: cache de 30 s, e a versão 1 lida há um minuto.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    client.setQueryData([ RNDS_SETTINGS_KEY ], rndsSettings(), { updatedAt: Date.now() - 60_000 });
+    render(<QueryClientProvider client={client}><AuthProvider><RegulationSettings /></AuthProvider></QueryClientProvider>);
+    await screen.findByText("225120");
+    expect((screen.getByLabelText(SEND_EXTERNAL_LABEL) as HTMLInputElement).checked).toBe(true);
+    save();
+    await confirm();
+    await waitFor(() => expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(1));
+    expect(mocked(api.updateRegulationRndsSettings).mock.calls[0][0]).toMatchObject({ send_external: true, expected_version: 2 });
+  });
+
+  it("T5-M2: salvou, mas a releitura falhou: o rascunho fica no que foi salvo, a falha aparece e a versão é a da resposta", async () => {
+    const savedV2 = rndsSettings({ version: 2, priority_by_color: { red: "urgent", yellow: "routine", green: "urgent", blue: "routine" } });
+    mocked(api.getRegulationRndsSettings).mockResolvedValueOnce(rndsSettings()).mockRejectedValue(new TypeError("Failed to fetch"));
+    mocked(api.updateRegulationRndsSettings).mockResolvedValue(savedV2);
+    renderWithProviders(<RegulationSettings />);
+    await screen.findByText("225120");
+    fireEvent.change(screen.getByLabelText("Verde"), { target: { value: "urgent" } });
+    save();
+    await confirm();
+    expect(await screen.findByText("Configurações do envio à RNDS salvas.")).not.toBeNull();
+    await waitFor(() => expect(mocked(api.getRegulationRndsSettings)).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("sem conexão com o servidor — tente de novo")).not.toBeNull();
+    expect((screen.getByLabelText("Verde") as HTMLSelectElement).value).toBe("urgent");
+    save();
+    await confirm();
+    await waitFor(() => expect(mocked(api.updateRegulationRndsSettings)).toHaveBeenCalledTimes(2));
+    expect(mocked(api.updateRegulationRndsSettings).mock.calls[1][0]).toMatchObject({
+      priority_by_color: { red: "urgent", yellow: "routine", green: "urgent", blue: "routine" }, expected_version: 2
+    });
   });
 
   it("SIGTAP com 9 dígitos: a frase na linha e nenhuma chamada", async () => {

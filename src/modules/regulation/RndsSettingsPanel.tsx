@@ -2,7 +2,8 @@
 // Só o municipal_admin chega aqui (o portão é o da tela). Não depende do interruptor `rnds_regulation`: as leituras e o PUT só pedem
 // `care_regulation`. A escrita passa pelo step-up. O api para na PRIMEIRA recusa e devolve o `path`: a frase cai no campo dela, mesmo numa
 // linha que o usuário não tocou (a semente de dev tem um CBO com SIGTAP vencido). O `409 rnds_settings_changed` relê uma vez e mantém o
-// digitado; a `version` do próximo envio é a da releitura.
+// digitado; a `version` do próximo envio é a da releitura. A `version` enviada é sempre a da base do rascunho (I1): uma releitura de fundo
+// não muda a base, então o rascunho velho volta como 409, nunca desfaz em silêncio a mudança de outra pessoa.
 import { useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRegulationRndsSettings, updateRegulationRndsSettings } from "../../lib/api";
@@ -29,29 +30,37 @@ const ACTION_TITLE = "Mudar o envio à RNDS";
 const colorsGrid: CSSProperties = { display: "flex", gap: 16, flexWrap: "wrap" };
 
 type Refusal = { field: string; text: string };
+type Reread = Promise<{ data?: RegulationRndsSettings; isSuccess: boolean }>;
+// Lido ao abrir (I1): o cache de 30 s do app daria um rascunho velho com a versão nova.
+const FRESH = { ...STATIC_QUERY, staleTime: 0, refetchOnMount: "always" } as const;
 
 export function RndsSettingsPanel({ onSaved, onGoToSecurity }: { onSaved(message: string): void; onGoToSecurity?(): void }) {
-  const settings = useQuery({ queryKey: [ RNDS_SETTINGS_KEY ], queryFn: getRegulationRndsSettings, ...STATIC_QUERY });
+  const settings = useQuery({ queryKey: [ RNDS_SETTINGS_KEY ], queryFn: getRegulationRndsSettings, ...FRESH });
+  // O formulário só monta depois da primeira leitura desta abertura: o rascunho nunca nasce do cache.
+  const ready = settings.isFetchedAfterMount ? settings.data : undefined;
   return (
     <Panel title="Envio à RNDS" sub="como os pedidos vão ao padrão do Ministério">
       <div style={stack}>
-        {settings.isPending && <p className="mono" style={muted}>carregando…</p>}
+        {!ready && !settings.isError && <p className="mono" style={muted}>carregando…</p>}
         {settings.isError && <p role="alert" style={alert}>{regulationRndsError(settings.error)}</p>}
-        {settings.data && <SettingsForm saved={settings.data} reload={() => settings.refetch()} onSaved={onSaved} onGoToSecurity={onGoToSecurity} />}
+        {ready && <SettingsForm saved={ready} reload={() => settings.refetch()} onSaved={onSaved} onGoToSecurity={onGoToSecurity} />}
       </div>
     </Panel>
   );
 }
 
 function SettingsForm({ saved, reload, onSaved, onGoToSecurity }: {
-  saved: RegulationRndsSettings; reload(): Promise<{ data?: RegulationRndsSettings }>; onSaved(message: string): void; onGoToSecurity?(): void;
+  saved: RegulationRndsSettings; reload(): Reread; onSaved(message: string): void; onGoToSecurity?(): void;
 }) {
+  // A base é a leitura de que o rascunho saiu: só muda no salvar que deu certo e na releitura do 409.
+  const [ base, setBase ] = useState<RegulationRndsSettings>(saved);
   const [ draft, setDraft ] = useState<RndsSettingsDraft>(() => draftOf(saved));
   const [ problems, setProblems ] = useState<Refusal[]>([]);
   const [ adding, setAdding ] = useState(false);
   const [ confirming, setConfirming ] = useState(false);
   // A releitura do 409 pode não ter terminado quando o usuário confirma de novo: o `run` espera por ela para mandar a versão nova.
-  const fresh = useRef<Promise<{ data?: RegulationRndsSettings }> | null>(null);
+  const fresh = useRef<Reread | null>(null);
+  const stored = useRef<RegulationRndsSettings | null>(null);
   const added = useRef(0);
 
   // Mexer em qualquer campo fecha a confirmação aberta: o que se confirma é sempre o que está na tela.
@@ -89,20 +98,28 @@ function SettingsForm({ saved, reload, onSaved, onGoToSecurity }: {
   }
 
   async function run() {
-    const version = ((fresh.current ? await fresh.current : null)?.data ?? saved).version;
-    await updateRegulationRndsSettings(settingsBody(draft, version));
+    const reread = fresh.current ? await fresh.current : null;
+    const version = (reread?.isSuccess && reread.data ? reread.data : base).version;
+    stored.current = await updateRegulationRndsSettings(settingsBody(draft, version));
   }
+  // Salvou: o rascunho e a base saem da releitura. Se ela falhar (T5-M2), saem da resposta do PUT, que é o que ficou salvo; o painel
+  // mostra a falha da releitura.
   async function done() {
     setConfirming(false);
     setProblems([]);
     const r = await reload();
-    if (r.data) setDraft(draftOf(r.data));
+    const now = r.isSuccess && r.data ? r.data : stored.current;
+    if (now) { setBase(now); setDraft(draftOf(now)); }
     fresh.current = null;
+    stored.current = null;
     onSaved(SAVED);
   }
   function translate(err: unknown): string {
     const text = regulationRndsError(err);
-    if (isStale(err, "rnds_settings_changed")) { fresh.current = reload(); return text; }
+    if (isStale(err, "rnds_settings_changed")) {
+      fresh.current = reload().then((r) => { if (r.isSuccess && r.data) setBase(r.data); return r; });
+      return text;
+    }
     const field = settingsFieldOf(err);
     if (field) setProblems([ { field, text } ]);
     return text;
@@ -110,7 +127,7 @@ function SettingsForm({ saved, reload, onSaved, onGoToSecurity }: {
 
   const rowProblems = (fields: string[]) => refusalsOf(...fields).map((p) => p.text);
   const showTexts = (texts: string[], id: string) => (texts.length > 0 ? <span id={id} style={alert}>{[ ...new Set(texts) ].join("; ")}</span> : null);
-  const turnedOn = draft.sendExternal && !saved.send_external;
+  const turnedOn = draft.sendExternal && !base.send_external;
 
   return (
     <>
