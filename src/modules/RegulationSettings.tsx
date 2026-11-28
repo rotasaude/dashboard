@@ -12,6 +12,7 @@ import { DataTable } from "../components/DataTable";
 import { SensitiveAction } from "../components/SensitiveAction";
 import { buttonStyle, inputStyle, secondaryButtonStyle } from "../components/formStyles";
 import { alert, fieldLabel, muted, row, stack } from "./exams/styles";
+import { RndsSettingsPanel } from "./regulation/RndsSettingsPanel";
 import { RegulationGate } from "./regulation/RegulationGate";
 import { NurseItemForm } from "./regulation/NurseItemForm";
 import { fieldBox, fieldsetStyle, hintStyle, statusStyle } from "./regulation/styles";
@@ -34,6 +35,7 @@ function Body({ onGoToSecurity }: { onGoToSecurity?(): void }) {
       {notice && <p role="status" style={statusStyle}>{notice}</p>}
       <DeadlinesPanel onSaved={setNotice} onGoToSecurity={onGoToSecurity} />
       <NursePanel notice={setNotice} onGoToSecurity={onGoToSecurity} />
+      <RndsSettingsPanel onSaved={setNotice} onGoToSecurity={onGoToSecurity} />
     </div>
   );
 }

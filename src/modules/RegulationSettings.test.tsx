@@ -3,12 +3,13 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(),
   getRiskDeadlines: vi.fn(), updateRiskDeadlines: vi.fn(), listNurseItems: vi.fn(), addNurseItem: vi.fn(), removeNurseItem: vi.fn(),
-  searchRegulationTargets: vi.fn() }));
+  searchRegulationTargets: vi.fn(), getRegulationRndsSettings: vi.fn(), updateRegulationRndsSettings: vi.fn() }));
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { RegulationSettings } from "./RegulationSettings";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { CARDIO, ECO, deadlines, nurseItem, regUser } from "../test/regulationFixtures";
+import { rndsSettings } from "../test/regulationRndsFixtures";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -16,13 +17,14 @@ const text = (label: string, value: string) => fireEvent.change(screen.getByLabe
 
 describe("RegulationSettings", () => {
   beforeEach(() => {
-    for (const fn of [ api.updateRiskDeadlines, api.addNurseItem, api.removeNurseItem, api.getRiskDeadlines, api.listNurseItems, api.searchRegulationTargets ]) mocked(fn).mockReset();
+    for (const fn of [ api.updateRiskDeadlines, api.addNurseItem, api.removeNurseItem, api.getRiskDeadlines, api.listNurseItems, api.searchRegulationTargets, api.getRegulationRndsSettings, api.updateRegulationRndsSettings ]) mocked(fn).mockReset();
     mocked(api.fetchCurrentSession).mockResolvedValue(regUser([ "municipal_admin" ]));
     mocked(api.getRiskDeadlines).mockResolvedValue(deadlines());
     mocked(api.listNurseItems).mockResolvedValue([ nurseItem({ target_type: "specialty", target_code: "225275", name: "Ginecologia" }) ]);
     mocked(api.searchRegulationTargets).mockImplementation(async (_q: string, type: string) => (type === "procedure" ? [ ECO ] : [ CARDIO ]));
     mocked(api.updateRiskDeadlines).mockImplementation(async (d) => d);
     mocked(api.addNurseItem).mockResolvedValue(nurseItem());
+    mocked(api.getRegulationRndsSettings).mockResolvedValue(rndsSettings());
   });
 
   it("prazos: ordem conferida antes; o corpo com inteiros", async () => {
