@@ -5,6 +5,7 @@ import { ApiError, type CityFeatureState, type CredentialCheckStatus, type Integ
 import { describeActionError } from "./actionErrors";
 import { fmtDateTime } from "./format";
 import { featureLabel } from "./features";
+import { REGULATION_RNDS_ERRORS } from "./regulationRndsErrors";
 
 export const INTEGRATIONS_KEY = [ "integrations" ] as const;
 
@@ -15,7 +16,8 @@ const RECORD_MODE_LABEL: Record<string, string> = {
 };
 
 const CREDENTIAL_LABEL: Record<string, string> = {
-  ledi: "e-SUS PEC (envio LEDI)", cadsus: "CADSUS", rnds: "RNDS — vacinação (certificado A1)", bnafar: "BNAFAR (SI-BNAFAR)"
+  ledi: "e-SUS PEC (envio LEDI)", cadsus: "CADSUS", rnds: "RNDS — vacinação (certificado A1)", bnafar: "BNAFAR (SI-BNAFAR)",
+  rnds_regulation: "RNDS — regulação (certificado A1)"
 };
 
 const CHECK_LABEL: Record<CredentialCheckStatus, string> = {
@@ -35,7 +37,10 @@ const MESSAGES: Record<string, string> = {
   invalid_requester_cnes: "o CNES solicitante tem 7 dígitos",
   // Módulo 27b (Q9): a homologação só existe fora de produção; o ambiente é o da linha, sem escolha na tela.
   invalid_environment: "ambiente desconhecido — recarregue a página",
-  environment_not_allowed: "este ambiente não está disponível nesta instalação"
+  environment_not_allowed: "este ambiente não está disponível nesta instalação",
+  // Módulo 26c (Q13): as frases são as da regulação, uma fonte só.
+  invalid_requester_id: REGULATION_RNDS_ERRORS.invalid_requester_id,
+  invalid_responsible_cns: REGULATION_RNDS_ERRORS.invalid_responsible_cns
 };
 
 // invalid_credential da RNDS (forma, tamanho, senha fora de 1–200): nunca a frase de usuário e senha.
@@ -71,7 +76,7 @@ export function credentialLabel(kind: string, environment?: string | null): stri
 }
 
 export function checkLabel(status: CredentialCheckStatus | null, kind?: string): string {
-  if (status === "unauthorized" && kind === "rnds") return "certificado recusado";
+  if (status === "unauthorized" && (kind === "rnds" || kind === "rnds_regulation")) return "certificado recusado";
   return status ? CHECK_LABEL[status] ?? status : "nunca testada";
 }
 
@@ -107,7 +112,12 @@ export function missingPhrase(code: string): string {
       return "o catálogo de imunobiológicos ainda está em revisão (a equipe do Rota Saúde libera)";
     case "credential_unauthorized":
       if (kind === "rnds") return "a RNDS recusou o certificado — troque o certificado A1 e teste de novo";
+      if (kind === "rnds_regulation") return "a RNDS recusou o certificado da regulação — troque o certificado A1 e teste de novo";
       return `a credencial do ${credentialLabel(kind)} foi recusada — troque o usuário e a senha e teste de novo`;
+    case "rnds_sending_disabled":
+      return "ligue antes um dos envios à RNDS (vacina ou regulação)";
+    case "uf_missing":
+      return "falta a UF da cidade (quem cadastra é o operador da plataforma)";
     case "vector_supplies_disabled":
       return "ligue antes: Vigilância ambiental (endemias) ou Centro de zoonoses";
     default:

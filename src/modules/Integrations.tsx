@@ -24,6 +24,7 @@ import { Tag } from "../components/Tag";
 import { KeyValue } from "../components/KeyValue";
 import { EmptyState } from "../components/EmptyState";
 import { RndsCredentialForm } from "./integrations/RndsCredentialForm";
+import { RndsRegulationCredentialForm } from "./integrations/RndsRegulationCredentialForm";
 import { BnafarCredentialForm } from "./integrations/BnafarCredentialForm";
 import { SensitiveAction } from "../components/SensitiveAction";
 import { buttonStyle, disabledButtonStyle, secondaryButtonStyle } from "../components/formStyles";
@@ -88,6 +89,16 @@ export function Integrations({ onGoToSecurity }: { onGoToSecurity?(): void }) {
         />
       )}
 
+      {editing?.kind === "rnds_regulation" && (
+        <RndsRegulationCredentialForm
+          key="rnds_regulation"
+          credential={editing}
+          onDone={(message) => { setEditing(null); setError(null); setNotice(message); reload(); }}
+          onCancel={() => setEditing(null)}
+          onGoToSecurity={onGoToSecurity}
+        />
+      )}
+
       {editing?.kind === "bnafar" && (
         <BnafarCredentialForm
           key="bnafar"
@@ -98,7 +109,7 @@ export function Integrations({ onGoToSecurity }: { onGoToSecurity?(): void }) {
         />
       )}
 
-      {editing && editing.kind !== "rnds" && editing.kind !== "bnafar" && (
+      {editing && editing.kind !== "rnds" && editing.kind !== "bnafar" && editing.kind !== "rnds_regulation" && (
         <SensitiveAction
           key={editing.kind}
           title={`${editing.set ? "Trocar" : "Cadastrar"} credencial — ${credentialLabel(editing.kind)}`}

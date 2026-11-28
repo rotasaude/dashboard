@@ -127,3 +127,22 @@ describe("integrações — BNAFAR (27b)", () => {
     expect(integrationsError(apiError(422, { error: "environment_not_allowed" }))).toBe("este ambiente não está disponível nesta instalação");
   });
 });
+
+describe("integrações — certificado da regulação (26c)", () => {
+  it("rótulo e tag de certificado", () => {
+    expect(credentialLabel("rnds_regulation")).toBe("RNDS — regulação (certificado A1)");
+    expect(checkLabel("unauthorized", "rnds_regulation")).toBe("certificado recusado");
+  });
+  it("pendências do envio da regulação", () => {
+    expect(missingPhrase("credential_unauthorized:rnds_regulation")).toBe("a RNDS recusou o certificado da regulação — troque o certificado A1 e teste de novo");
+    expect(missingPhrase("rnds_sending_disabled")).toBe("ligue antes um dos envios à RNDS (vacina ou regulação)");
+    expect(missingPhrase("uf_missing")).toBe("falta a UF da cidade (quem cadastra é o operador da plataforma)");
+    expect(missingPhrase("care_regulation_disabled")).toBe("ligue antes: Regulação municipal");
+    expect(missingPhrase("credential_missing:rnds_regulation")).toBe("cadastre a credencial do RNDS — regulação (certificado A1), no quadro Credenciais");
+  });
+  it("erros do api com a frase única", () => {
+    const err = (error: string) => new ApiError(422, { error }, "422");
+    expect(integrationsError(err("invalid_requester_id"))).toBe("o identificador do solicitante tem só dígitos, como o DATASUS informou");
+    expect(integrationsError(err("invalid_responsible_cns"))).toBe("o CNS do responsável tem 15 dígitos e precisa ser válido");
+  });
+});
