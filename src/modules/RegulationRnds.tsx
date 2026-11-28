@@ -30,12 +30,12 @@ import { RndsAlertBand } from "./regulation/RndsAlertBand";
 import { RndsFixCell } from "./regulation/RndsFixCell";
 import { RndsSettingsSummary } from "./regulation/RndsSettingsSummary";
 
-// Frases (proposta; a nota da lista e os rótulos do Envio são da Q32).
+// Frases (proposta; os rótulos do Envio são da Q32; a nota da lista, do coordenador em 2026-11-28, docs 0233d2f).
 const LIST_NOTE =
-  "A lista não mostra o paciente. Corrija o dado de origem pelo atalho. " +
+  "A lista não mostra o paciente. " +
   "O pedido parado volta à fila sozinho, na verificação de hora em hora, depois que o dado é corrigido. " +
-  "A falta antiga, registrada sem horário e prestador, fica parada. " +
-  "E o recusado volta quando o dado muda.";
+  "A falta antiga, registrada sem o horário e o prestador, fica parada. " +
+  "O recusado volta quando o dado muda.";
 const DESIRED_LABEL = "situação a enviar: ";
 const SENT_LABEL = "última situação aceita pela RNDS: ";
 const RETRY_DESCRIPTION =
