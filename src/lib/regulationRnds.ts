@@ -38,7 +38,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
   rejected: { label: "recusado pela RNDS", tone: "down" },
   failed: { label: "falhou: 15 dias de tentativas sem resposta da RNDS", tone: "down" },
   excluded: { label: "fora da regulação municipal", tone: "neutral" },
-  erased: { label: "paciente apagado: nada mais é enviado", tone: "neutral" }
+  erased: { label: "dados do paciente apagados: nada mais é enviado", tone: "neutral" }
 };
 export function syncStatusLabel(code: string | null | undefined): string {
   return (code && SYNC_STATUS[code]?.label) || code || "—";

@@ -33,6 +33,7 @@ describe("rótulos", () => {
   it("situações, desconhecido cru", () => {
     expect(syncStatusLabel("idle")).toBe("aceito");
     expect(syncStatusLabel("failed")).toBe("falhou: 15 dias de tentativas sem resposta da RNDS");
+    expect(syncStatusLabel("erased")).toBe("dados do paciente apagados: nada mais é enviado"); // Q33, item 3
     expect(syncStatusTone("blocked")).toBe("down");
     expect(syncStatusTone("sending")).toBe("info");
     expect(syncStatusLabel("paused_by_platform")).toBe("paused_by_platform");

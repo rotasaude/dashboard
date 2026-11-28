@@ -6,7 +6,7 @@ vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<type
   updateCareOffer: vi.fn(), listAllUnits: vi.fn(), searchRegulationTargets: vi.fn() }));
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
-import { RegulationOffers, OTHER_MONTH_TEXT } from "./RegulationOffers";
+import { RegulationOffers, OFFER_NOT_IN_MONTH_TEXT, OTHER_MONTH_TEXT } from "./RegulationOffers";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { AMB_ESPEC, CARDIO, ECO, TODAY26, offer, provider, regUser } from "../test/regulationFixtures";
 
@@ -184,10 +184,20 @@ describe("RegulationOffers — CBO do executante", () => {
     expect(screen.queryByRole("region", { name: "Editar a oferta" })).toBeNull();
   });
 
-  it("atalho com o mês e a oferta ausente nele: sem a frase de mês desconhecido (o mês é sabido)", async () => {
+  it("atalho com o mês e a oferta ausente nele: o aviso da oferta não encontrada e o prestador abre (Q33, item 74)", async () => {
     renderWithProviders(<RegulationOffers today={TODAY26} focus={{ offerId: "ofX", providerId: "pr2", month: "2026-10" }} />);
+    expect((await screen.findByRole("status")).textContent)
+      .toBe("a oferta do atalho não foi encontrada neste mês: confira em Ver o mês, ou corrija o CBO padrão do prestador");
+    expect(screen.getByText(OFFER_NOT_IN_MONTH_TEXT)).not.toBeNull();
     expect(await screen.findByRole("region", { name: "Editar prestador" })).not.toBeNull();
     expect(screen.queryByText(OTHER_MONTH_TEXT)).toBeNull();
+  });
+
+  it("atalho com o mês, a oferta ausente nele e sem o prestador: só o aviso, nenhum editor", async () => {
+    renderWithProviders(<RegulationOffers today={TODAY26} focus={{ offerId: "ofX", month: "2026-10" }} />);
+    expect((await screen.findByRole("status")).textContent).toBe(OFFER_NOT_IN_MONTH_TEXT);
+    expect(screen.queryByRole("region", { name: "Editar prestador" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Editar a oferta" })).toBeNull();
   });
 
   it("o regulador vê a coluna e não vê 'Editar oferta' nem abre editor pelo atalho", async () => {
