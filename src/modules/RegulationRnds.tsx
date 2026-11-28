@@ -40,7 +40,7 @@ const DESIRED_LABEL = "situação a enviar: ";
 const SENT_LABEL = "última situação aceita pela RNDS: ";
 const RETRY_DESCRIPTION =
   "Reenvia o mesmo documento, sem mudar o conteúdo. Use quando a recusa foi passageira. Se o dado estava errado, corrija a origem: o pedido volta sozinho.";
-const PAUSED_NOTE = "o envio está parado — resolva o que falta na faixa acima";
+const PAUSED_NOTE = "o envio está parado: resolva o que falta na faixa acima";
 const retriedText = (ref: string) => `Pedido ${ref} de volta à fila de envio.`;
 const attemptsText = (n: number) => `${n} ${n === 1 ? "tentativa" : "tentativas"}`;
 

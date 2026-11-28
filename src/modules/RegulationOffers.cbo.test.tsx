@@ -176,12 +176,18 @@ describe("RegulationOffers — CBO do executante", () => {
     expect(screen.queryByText(OTHER_MONTH_TEXT)).toBeNull();
   });
 
-  it("atalho sem o mês e oferta fora do mês corrente: a frase do outro mês e o prestador abre", async () => {
+  it("atalho sem o mês e oferta fora do mês corrente: a frase do mês desconhecido e o prestador abre", async () => {
     renderWithProviders(<RegulationOffers today={TODAY26} focus={{ offerId: "ofX", providerId: "pr2" }} />);
-    expect((await screen.findByRole("status")).textContent).toBe("a oferta do atalho é de outro mês — escolha o mês em Ver o mês, ou corrija o CBO padrão do prestador");
+    expect((await screen.findByRole("status")).textContent).toBe("não foi possível saber o mês da oferta: escolha o mês em Ver o mês, ou corrija o CBO padrão do prestador");
     expect(await screen.findByRole("region", { name: "Editar prestador" })).not.toBeNull();
     expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("Clínica do Coração");
     expect(screen.queryByRole("region", { name: "Editar a oferta" })).toBeNull();
+  });
+
+  it("atalho com o mês e a oferta ausente nele: sem a frase de mês desconhecido (o mês é sabido)", async () => {
+    renderWithProviders(<RegulationOffers today={TODAY26} focus={{ offerId: "ofX", providerId: "pr2", month: "2026-10" }} />);
+    expect(await screen.findByRole("region", { name: "Editar prestador" })).not.toBeNull();
+    expect(screen.queryByText(OTHER_MONTH_TEXT)).toBeNull();
   });
 
   it("o regulador vê a coluna e não vê 'Editar oferta' nem abre editor pelo atalho", async () => {

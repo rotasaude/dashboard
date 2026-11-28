@@ -112,7 +112,7 @@ export function missingPhrase(code: string): string {
       return "o catálogo de imunobiológicos ainda está em revisão (a equipe do Rota Saúde libera)";
     case "credential_unauthorized":
       if (kind === "rnds") return "a RNDS recusou o certificado — troque o certificado A1 e teste de novo";
-      if (kind === "rnds_regulation") return "a RNDS recusou o certificado da regulação — troque o certificado A1 e teste de novo";
+      if (kind === "rnds_regulation") return "a RNDS recusou o certificado da regulação: troque o certificado A1 e teste de novo";
       return `a credencial do ${credentialLabel(kind)} foi recusada — troque o usuário e a senha e teste de novo`;
     case "rnds_sending_disabled":
       return "ligue antes um dos envios à RNDS (vacina ou regulação)";

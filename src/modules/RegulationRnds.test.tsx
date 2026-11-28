@@ -28,7 +28,7 @@ const LIST_NOTE =
   "A lista não mostra o paciente. " +
   "O pedido parado volta à fila sozinho, na verificação de hora em hora, depois que o dado é corrigido. " +
   "A falta antiga, registrada sem o horário e o prestador, fica parada. O recusado volta quando o dado muda.";
-const PAUSED_NOTE = "o envio está parado — resolva o que falta na faixa acima";
+const PAUSED_NOTE = "o envio está parado: resolva o que falta na faixa acima";
 // O api nunca manda dado de pessoa; se mandasse, a tela não o mostraria (só o `request_ref` e os códigos).
 const LEAK = { patient: { display_name: "Joana Lima" }, cpf: "12345678909", cns: "898001160660761", cid10: "I209" } as unknown as Partial<RegulationRndsSync>;
 

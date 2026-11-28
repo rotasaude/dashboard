@@ -20,7 +20,7 @@ import { statusStyle } from "./regulation/styles";
 
 type Focus = { offerId?: string; providerId?: string; month?: string } | null;
 // `focus` (26c): o atalho da tela de envio à RNDS leva só ids e o mês ("2026-11"); com o mês, a tela abre nele.
-export const OTHER_MONTH_TEXT = "a oferta do atalho é de outro mês — escolha o mês em Ver o mês, ou corrija o CBO padrão do prestador";
+export const OTHER_MONTH_TEXT = "não foi possível saber o mês da oferta: escolha o mês em Ver o mês, ou corrija o CBO padrão do prestador";
 
 export function RegulationOffers({ today, onGoToSecurity, focus }: { today?: string; onGoToSecurity?(): void; focus?: Focus } = {}) {
   return (
@@ -63,7 +63,7 @@ function Body({ today, canWrite, onGoToSecurity, focus }: { today?: string; canW
     if (found) { setOfferEditor(found); return; }
     const prov = focus.providerId ? providers.data.find((p) => p.id === focus.providerId) : undefined;
     if (prov) setProviderEditor(prov);
-    if (focus.offerId) setNotice(OTHER_MONTH_TEXT);
+    if (focus.offerId && !focus.month) setNotice(OTHER_MONTH_TEXT);
   }, [ focus, canWrite, offers.data, providers.data ]);
 
   const openProvider = (next: ProviderEditor) => { setNotice(null); setOfferEditor(null); setProviderEditor(next); };

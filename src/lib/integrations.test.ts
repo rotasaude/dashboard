@@ -134,7 +134,7 @@ describe("integrações — certificado da regulação (26c)", () => {
     expect(checkLabel("unauthorized", "rnds_regulation")).toBe("certificado recusado");
   });
   it("pendências do envio da regulação", () => {
-    expect(missingPhrase("credential_unauthorized:rnds_regulation")).toBe("a RNDS recusou o certificado da regulação — troque o certificado A1 e teste de novo");
+    expect(missingPhrase("credential_unauthorized:rnds_regulation")).toBe("a RNDS recusou o certificado da regulação: troque o certificado A1 e teste de novo");
     expect(missingPhrase("rnds_sending_disabled")).toBe("ligue antes um dos envios à RNDS (vacina ou regulação)");
     expect(missingPhrase("uf_missing")).toBe("falta a UF da cidade (quem cadastra é o operador da plataforma)");
     expect(missingPhrase("care_regulation_disabled")).toBe("ligue antes: Regulação municipal");

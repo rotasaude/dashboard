@@ -196,7 +196,7 @@ describe("recusas", () => {
     expect(regulationRndsError(new TypeError("x"))).toBe("sem conexão com o servidor — tente de novo");
     expect(regulationRndsError(new ApiError(403, { error: "feature_disabled", feature: "care_regulation" }, ""))).toBe(REGULATION_DISABLED);
     expect(regulationRndsError(new ApiError(403, { error: "feature_disabled", feature: "rnds_regulation" }, ""))).toBe(REGULATION_RNDS_DISABLED);
-    expect(regulationRndsError(new ApiError(409, { error: "not_retryable" }, ""))).toBe("este pedido não está mais recusado nem com falha — a lista foi relida");
+    expect(regulationRndsError(new ApiError(409, { error: "not_retryable" }, ""))).toBe("este pedido não está mais recusado nem com falha: a lista foi relida");
     expect(regulationRndsError(new ApiError(422, { error: "invalid_cbo", path: "specialty_sigtap.22512" }, ""))).toBe("o CBO tem 6 dígitos");
     expect(regulationRndsError(new ApiError(404, { error: "not_found" }, ""))).toBe("pedido não encontrado");
     expect(regulationRndsError(new ApiError(422, { error: "invalid_request", path: "send_external" }, ""))).toContain("confira o campo");
