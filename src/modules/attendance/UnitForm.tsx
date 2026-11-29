@@ -24,7 +24,14 @@ import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } fr
 export interface UnitFormValue extends AddressFields {
   name: string; kind: string; cnes?: string; screeningScope?: ScreeningScope; collectsSamples?: boolean; notifying?: boolean;
   phone?: string; capsModality?: string; serviceClassification?: string; ticketPrefix?: string; showWaitTimes?: boolean;
+  // Módulo 27 insumos (Task 13, com `ostomyOn`): o ponto de estomia e o responsável (id do profissional; "" = nenhum).
+  ostomyService?: boolean; ostomyResponsibleId?: string;
 }
+export const OSTOMY_MARK_TEXT = "Ponto de atenção à pessoa estomizada (entrega e faturamento da bolsa)";
+export const OSTOMY_RESPONSIBLE_TEXT = "Responsável pelo serviço (o CBO dele vai no BPA-I)";
+export const OSTOMY_NEEDS_CNES_TEXT = "o ponto de estomia precisa do CNES da unidade";
+export const OSTOMY_SAVE_FIRST_TEXT = "salve a unidade antes de escolher o responsável";
+export interface OstomyOption { id: string; label: string }
 export const CNES_TEXT = "o CNES tem 7 dígitos";
 
 interface Props {
@@ -42,13 +49,18 @@ interface Props {
   waitingRoomOn?: boolean;
   // Módulo 35a: `vector_control` utilizável (canUseVectorControl) — só então a unidade de vigilância ambiental é oferecida.
   vectorOn?: boolean;
+  // Módulo 27 insumos: `canMarkOstomyService` — só então a marca do ponto de estomia aparece (fora da UBS, com CNES).
+  // `ostomyOptions`: os profissionais com vínculo ativo nesta unidade. `newUnit`: o api só aceita o responsável com a unidade salva (A18).
+  ostomyOn?: boolean;
+  ostomyOptions?: OstomyOption[];
+  newUnit?: boolean;
   onSave(value: UnitFormValue): void;
   onCancel(): void;
 }
 
 type CepState = { kind: "idle" } | { kind: "loading" } | { kind: "found"; neighborhood: string } | { kind: "failed" };
 
-export function UnitForm({ initial, neighborhoods, busy, cepTimeoutMs = VIACEP_TIMEOUT_MS, dentalOn = false, tfdOn = false, capsOn = false, waitingRoomOn = false, vectorOn = false, onSave, onCancel }: Props) {
+export function UnitForm({ initial, neighborhoods, busy, cepTimeoutMs = VIACEP_TIMEOUT_MS, dentalOn = false, tfdOn = false, capsOn = false, waitingRoomOn = false, vectorOn = false, ostomyOn = false, ostomyOptions = [], newUnit = false, onSave, onCancel }: Props) {
   const [ value, setValue ] = useState<UnitFormValue>(initial);
   const [ cep, setCep ] = useState<CepState>({ kind: "idle" });
   // Todas as recusas de uma vez: cada texto é um alerta.
@@ -184,6 +196,29 @@ export function UnitForm({ initial, neighborhoods, busy, cepTimeoutMs = VIACEP_T
         <input value={value.cnes ?? ""} onChange={(e) => { set({ cnes: onlyDigits(e.target.value).slice(0, 7) }); setCnesError(false); }} style={inputStyle}
           inputMode="numeric" placeholder="7 dígitos" aria-invalid={cnesError ? true : undefined} />
       </label>
+      {ostomyOn && value.kind !== "ubs" && (
+        /^\d{7}$/.test(value.cnes ?? "") ? (
+          <>
+            <label style={{ ...labelStyle, flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <input type="checkbox" checked={value.ostomyService ?? false} onChange={(e) => set({ ostomyService: e.target.checked })} />
+              {OSTOMY_MARK_TEXT}
+            </label>
+            {value.ostomyService && (
+              <>
+                <label style={labelStyle}>
+                  {OSTOMY_RESPONSIBLE_TEXT}
+                  <select value={value.ostomyResponsibleId ?? ""} disabled={newUnit} style={inputStyle}
+                    onChange={(e) => set({ ostomyResponsibleId: e.target.value })}>
+                    <option value="">—</option>
+                    {ostomyOptions.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                </label>
+                {newUnit && <p style={hintStyle}>{OSTOMY_SAVE_FIRST_TEXT}</p>}
+              </>
+            )}
+          </>
+        ) : <p style={hintStyle}>{OSTOMY_NEEDS_CNES_TEXT}</p>
+      )}
       <label style={labelStyle}>
         Telefone
         <input value={value.phone ?? ""} onChange={(e) => set({ phone: onlyDigits(e.target.value) })} style={inputStyle}

@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  createUnit, errorCode, listAllUnits, listNeighborhoods, setUnitActive, updateUnit, type HealthUnitRow, type ScreeningScope, type UnitCapsInput
+  createUnit, errorCode, listAllUnits, listNeighborhoods, listProfessionals, setUnitActive, updateUnit, type HealthUnitRow, type ScreeningScope, type UnitCapsInput
 } from "../../lib/api";
 import {
   CAPS_UNIT_KIND, CEO_UNIT_KIND, ENVIRONMENTAL_SURVEILLANCE_UNIT_KIND, HEALTH_MANAGEMENT_UNIT_KIND, UNIT_KINDS, attendanceError
 } from "../../lib/attendance";
 import { modalityLabel, psyError } from "../../lib/psychosocial";
 import { urgencyError } from "../../lib/urgency";
+import { suppliesError } from "../../lib/suppliesErrors";
 import { NEIGHBORHOODS_KEY } from "../../lib/territory";
 import { EMPTY_ADDRESS_FIELDS, addressFieldsFrom, addressPayload, formatAddress } from "../../lib/unitAddress";
 import { Panel } from "../../components/Panel";
 import { DataTable } from "../../components/DataTable";
 import { Tag } from "../../components/Tag";
 import { buttonStyle, secondaryButtonStyle } from "../../components/formStyles";
-import { UnitForm, type UnitFormValue } from "./UnitForm";
+import { UnitForm, type OstomyOption, type UnitFormValue } from "./UnitForm";
 import { DrainUnitPanel } from "./DrainUnitPanel";
 
 // Units (Task 6) — cadastro de unidades de saúde, só para municipal_admin.
@@ -28,16 +29,27 @@ const KIND_LABEL: Record<string, string> = Object.fromEntries([ ...UNIT_KINDS, C
 const CAPS_UNIT_ERRORS = [ "unit_has_caps_records", "caps_has_beds", "unit_has_attendances", "invalid_phone", "caps_modality_mismatch", "invalid_service_classification" ];
 // Módulo 32b: desativar a UPA, ou trocar o tipo dela, com leito de observação ativo (409 upa_has_beds).
 const URGENCY_UNIT_ERRORS = [ "upa_has_beds" ];
+// Módulo 27 insumos (Task 13): recusas do ponto de estomia; `invalid_ostomy_service` fica na frase genérica (a tela manda sempre um booleano).
+const OSTOMY_UNIT_ERRORS = [ "ostomy_service_not_allowed_in_ubs", "ostomy_service_requires_cnes", "ostomy_responsible_not_linked" ];
 const unitError = (err: unknown): string => {
   const code = errorCode(err) ?? "";
+  if (OSTOMY_UNIT_ERRORS.includes(code)) return suppliesError(err);
   if (URGENCY_UNIT_ERRORS.includes(code)) return urgencyError(err);
   return CAPS_UNIT_ERRORS.includes(code) ? psyError(err) : attendanceError(err);
 };
 
 // O que o módulo 31 acrescenta ao corpo da unidade: telefone só quando mudou (vazio apaga: null); no CAPS, modalidade e classificação
 // (vazia = null) vão sempre; a unidade que deixou de ser CAPS apaga as duas. Sem nada a mandar, o corpo é o de sempre.
-function capsPayload(value: UnitFormValue, initial: UnitFormValue): UnitCapsInput | undefined {
+function capsPayload(value: UnitFormValue, initial: UnitFormValue, isNew: boolean): UnitCapsInput | undefined {
   const out: UnitCapsInput = {};
+  // Módulo 27 insumos: só com `ostomyOn` (o valor existe). UBS nunca é ponto de estomia: trocar para UBS manda false (o api limpa o
+  // responsável). O responsável só na edição e só quando muda (A18); desligada a marca, o api o limpa sozinho.
+  if (value.ostomyService !== undefined) {
+    const on = value.kind !== "ubs" && value.ostomyService;
+    if (on !== (initial.ostomyService ?? false)) out.ostomy_service = on;
+    const responsible = value.ostomyResponsibleId ?? "";
+    if (on && !isNew && responsible !== (initial.ostomyResponsibleId ?? "")) out.ostomy_responsible_professional_id = responsible === "" ? null : responsible;
+  }
   const phone = value.phone ?? "";
   if (phone !== (initial.phone ?? "")) out.phone = phone === "" ? null : phone;
   if (value.kind === "caps") {
@@ -67,8 +79,9 @@ interface Editing { id: string | null; initial: UnitFormValue }
 // Módulo 32a: `waitingRoomOn` = canUseWaitingRoom; só então o cadastro mostra o prefixo da senha e, na UPA, os tempos na TV.
 // Módulo 35a: `vectorOn` = canUseVectorControl; só então o cadastro oferece a unidade de vigilância ambiental. Trocar o tipo dela com local
 // vector_control ativo → 409 unit_has_vector_control_location (a frase do attendanceError), sem reenvio.
-export function Units({ labOn = false, surveillanceOn = false, dentalOn = false, tfdOn = false, capsOn = false, waitingRoomOn = false, vectorOn = false }: {
-  labOn?: boolean; surveillanceOn?: boolean; dentalOn?: boolean; tfdOn?: boolean; capsOn?: boolean; waitingRoomOn?: boolean; vectorOn?: boolean;
+// Módulo 27 insumos: `ostomyOn` = canMarkOstomyService; só então a unidade (fora da UBS, com CNES) mostra a marca do ponto de estomia e o responsável.
+export function Units({ labOn = false, surveillanceOn = false, dentalOn = false, tfdOn = false, capsOn = false, waitingRoomOn = false, vectorOn = false, ostomyOn = false }: {
+  labOn?: boolean; surveillanceOn?: boolean; dentalOn?: boolean; tfdOn?: boolean; capsOn?: boolean; waitingRoomOn?: boolean; vectorOn?: boolean; ostomyOn?: boolean;
 } = {}) {
   const queryClient = useQueryClient();
   const neighborhoods = useQuery({ queryKey: NEIGHBORHOODS_KEY, queryFn: listNeighborhoods });
@@ -78,6 +91,8 @@ export function Units({ labOn = false, surveillanceOn = false, dentalOn = false,
   const [ editing, setEditing ] = useState<Editing | null>(null);
   const [ draining, setDraining ] = useState<HealthUnitRow | null>(null);
   const [ notice, setNotice ] = useState<string | null>(null);
+  // Os profissionais só são lidos na edição de uma unidade, com a marca disponível.
+  const professionals = useQuery({ queryKey: [ "unitProfessionals" ], queryFn: listProfessionals, enabled: ostomyOn && editing !== null && editing.id !== null });
 
   async function load() {
     try {
@@ -111,7 +126,7 @@ export function Units({ labOn = false, surveillanceOn = false, dentalOn = false,
       // T47: o CNES só segue quando mudou (vazio apaga: null) — o api só mexe nele quando a chave vem.
       const cnes = (value.cnes ?? "") === "" ? null : (value.cnes as string);
       const cnesChanged = cnes !== ((editing.initial.cnes ?? "") === "" ? null : editing.initial.cnes);
-      const caps = capsPayload(value, editing.initial);
+      const caps = capsPayload(value, editing.initial, editing.id === null);
       if (editing.id) {
         // O 7º argumento só segue quando a marca existe (interruptor ligado): desligado, o corpo é o de sempre.
         if (caps) {
@@ -142,6 +157,17 @@ export function Units({ labOn = false, surveillanceOn = false, dentalOn = false,
     }
   }
 
+  // "<nome> · CBO <cbo_code>" de quem tem vínculo ativo nesta unidade; o responsável atual aparece mesmo sem vínculo (só o nome), para a edição não o apagar.
+  const ostomyOptions: OstomyOption[] = (() => {
+    if (!ostomyOn || !editing?.id) return [];
+    const list = (professionals.data ?? []).flatMap((p) => {
+      const l = p.links.find((x) => x.health_unit_id === editing.id && x.ended_at === null);
+      return l ? [ { id: p.id, label: `${p.professional_name} · CBO ${l.cbo_code}` } ] : [];
+    });
+    const current = rows?.find((r) => r.id === editing.id)?.ostomy_responsible;
+    return current && !list.some((o) => o.id === current.id) ? [ ...list, { id: current.id, label: current.name } ] : list;
+  })();
+
   const nameOf = new Map((neighborhoods.data ?? []).map((n) => [ n.id, n.name ]));
 
   return (
@@ -149,7 +175,7 @@ export function Units({ labOn = false, surveillanceOn = false, dentalOn = false,
       title="Unidades"
       right={!editing && (
         <button type="button" style={buttonStyle}
-          onClick={() => setEditing({ id: null, initial: { name: "", kind: "ubs", ...EMPTY_ADDRESS_FIELDS, ...(waitingRoomOn ? { ticketPrefix: "", showWaitTimes: true } : {}) } })}>
+          onClick={() => setEditing({ id: null, initial: { name: "", kind: "ubs", ...EMPTY_ADDRESS_FIELDS, ...(waitingRoomOn ? { ticketPrefix: "", showWaitTimes: true } : {}), ...(ostomyOn ? { ostomyService: false, ostomyResponsibleId: "" } : {}) } })}>
           Nova unidade
         </button>
       )}
@@ -187,6 +213,9 @@ export function Units({ labOn = false, surveillanceOn = false, dentalOn = false,
             capsOn={capsOn}
             waitingRoomOn={waitingRoomOn}
             vectorOn={vectorOn}
+            ostomyOn={ostomyOn}
+            ostomyOptions={ostomyOptions}
+            newUnit={editing.id === null}
             onSave={(value) => void save(value)}
             onCancel={() => setEditing(null)}
           />
@@ -214,7 +243,8 @@ export function Units({ labOn = false, surveillanceOn = false, dentalOn = false,
                         phone: r.phone ?? "", ...(r.kind === "caps" ? { capsModality: r.caps_modality ?? "", serviceClassification: r.service_classification ?? "" } : {}),
                         ...(labOn ? { collectsSamples: r.collects_samples === true } : {}),
                         ...(surveillanceOn ? { notifying: r.notifying === true } : {}),
-                        ...(waitingRoomOn ? { ticketPrefix: r.ticket_prefix ?? "", showWaitTimes: r.show_wait_times !== false } : {})
+                        ...(waitingRoomOn ? { ticketPrefix: r.ticket_prefix ?? "", showWaitTimes: r.show_wait_times !== false } : {}),
+                        ...(ostomyOn ? { ostomyService: r.ostomy_service === true, ostomyResponsibleId: r.ostomy_responsible?.id ?? "" } : {})
                       } })}>
                       Editar
                     </button>
