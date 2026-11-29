@@ -30,8 +30,14 @@ import { alert, checkLabel, grid, list, muted, okText, panel, row, title } from 
 export const supplyImportKey = (id: string) => [ SUPPLY_IMPORT_KEY, id ] as const;
 
 const lines = (n: number) => `${n} ${n === 1 ? "linha" : "linhas"}`;
-// Linhas ainda por aplicar. Na interrompida, o relatório é o retrato da conferência e `rows_applied` vem das linhas (Q32).
-const pendingRows = (h: SupplyEnrollmentImportDetail) => Math.max(h.report.rows_valid - (isInterrupted(h) ? h.report.rows_applied : 0), 0);
+// Na interrompida, o relatório é o retrato da conferência e só `rows_applied` é vivo (Q32): o que falta não tem número, e "Aplicar" fica
+// sempre (A8; com tudo aplicado e sem o `finish`, só ele leva a importação a `applied`).
+const INTERRUPTED_APPLY = "As linhas válidas que faltam viram inscrições ativas, com a cota das regras da cidade. As linhas com erro ficam de fora.";
+const applyDescription = (h: SupplyEnrollmentImportDetail): string => {
+  if (isInterrupted(h)) return INTERRUPTED_APPLY;
+  const n = h.report.rows_valid;
+  return `${n === 1 ? "1 linha vira inscrição ativa" : `${n} linhas viram inscrições ativas`}, com a cota das regras da cidade. As linhas com erro ficam de fora.`;
+};
 const ROW_STATUS: Record<string, { label: string; tone: string }> = {
   valid: { label: "válida", tone: "ok" }, error: { label: "com erro", tone: "down" }, applied: { label: "aplicada", tone: "info" }
 };
@@ -78,9 +84,10 @@ export function ImportReport({ importId, onGoToSecurity, onChanged }: { importId
     }
     setConfirming(false);
     setActError(suppliesError(err));
-    if (errorCode(err) === "supply_enrollment_import_changed") { void q.refetch(); return; }
-    // Rede ou 5xx: o ato pode ter entrado; relê, sem reenviar.
-    if (!(err instanceof ApiError) || err.status >= 500) void q.refetch();
+    // Relê a importação em todos os filtros (o outro guardaria a versão velha); rede ou 5xx: o ato pode ter entrado. Nunca reenvia.
+    const reread = () => void client.invalidateQueries({ queryKey: supplyImportKey(importId) });
+    if (errorCode(err) === "supply_enrollment_import_changed") { reread(); return; }
+    if (!(err instanceof ApiError) || err.status >= 500) reread();
   }
 
   function apply(h: SupplyEnrollmentImportDetail): Promise<void> {
@@ -126,7 +133,8 @@ export function ImportReport({ importId, onGoToSecurity, onChanged }: { importId
         <>
           <div style={grid}>
             <KeyValue k="Situação" v={<Tag tone={status.tone}>{status.label}</Tag>} />
-            <KeyValue k="Linhas válidas" v={`${head.report.rows_valid} de ${head.rows_total}`} />
+            {/* `rows_valid` do resumo: as válidas da conferência e, depois da aplicação, as aplicadas (o relatório refeito teria 0). */}
+            <KeyValue k="Linhas válidas" v={`${head.rows_valid} de ${head.rows_total}`} />
             <KeyValue k="Linhas com erro" v={head.report.rows_error} />
             {(head.report.rows_applied > 0 || head.status === "applied") && <KeyValue k="Linhas aplicadas" v={head.report.rows_applied} />}
             <KeyValue k="Enviada por" v={head.uploaded_by?.name || "—"} mono={false} />
@@ -138,7 +146,7 @@ export function ImportReport({ importId, onGoToSecurity, onChanged }: { importId
           {confirming && (
             <SensitiveAction
               title="Aplicar a importação"
-              description={`${lines(pendingRows(head))} viram inscrições ativas, com a cota das regras da cidade. As linhas com erro ficam de fora.`}
+              description={applyDescription(head)}
               requiresStepUp
               confirmLabel="Confirmar aplicação"
               run={() => apply(head)}
@@ -187,13 +195,16 @@ export function ImportReport({ importId, onGoToSecurity, onChanged }: { importId
 
 function Actions({ head, onApply, onDiscard }: { head: SupplyEnrollmentImportDetail; onApply(): void; onDiscard(): Promise<void> }) {
   if (head.status !== "validated") return <p style={muted}>só leitura: esta importação não tem mais atos</p>;
-  const n = pendingRows(head);
-  const question = isInterrupted(head)
+  const interrupted = isInterrupted(head);
+  const n = head.report.rows_valid;
+  const question = interrupted
     ? "Descartar esta importação? As inscrições já aplicadas ficam, as linhas que faltam não entram e o arquivo é apagado."
     : "Descartar esta importação? O arquivo é apagado e nenhuma inscrição é criada.";
   return (
     <div style={row}>
-      {n > 0
+      {interrupted
+        ? <button type="button" style={buttonStyle} onClick={onApply}>Aplicar</button>
+        : n > 0
         ? <button type="button" style={buttonStyle} onClick={onApply}>{`Aplicar ${lines(n)}`}</button>
         : <p style={muted}>nenhuma linha válida para aplicar: corrija a planilha e envie de novo</p>}
       <ConfirmButton label="Descartar" variant="danger" question={question} onConfirm={onDiscard} />

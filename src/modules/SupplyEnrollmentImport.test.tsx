@@ -12,6 +12,7 @@ import * as api from "../lib/api";
 import { ApiError, type SupplyEnrollmentImportDetail, type SupplyImportReport } from "../lib/api";
 import { PHARMACY_NO_ROLE } from "../lib/pharmacy";
 import { SUPPLIES_ERRORS } from "../lib/suppliesErrors";
+import { SUPPLY_IMPORT_KEY } from "../lib/supplies";
 import { ROW_ERRORS, SUPPLY_IMPORT_HEADER } from "../lib/supplyImport";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { importRows, supplyImport, supplyUser } from "../test/suppliesFixtures";
@@ -25,6 +26,7 @@ const ROW = "diabetes;12345678909;;E11;nph;2;3;;2027-05-01;2384299";
 const CPF = "12345678909";
 const CNS = "700000000000005";
 const OLD = new Date(Date.now() - 3_600_000).toISOString();
+const INTERRUPTED_APPLY = "As linhas válidas que faltam viram inscrições ativas, com a cota das regras da cidade. As linhas com erro ficam de fora.";
 
 type Deferred<T> = { promise: Promise<T>; resolve(v: T): void; reject(e: unknown): void };
 function deferred<T>(): Deferred<T> {
@@ -191,6 +193,9 @@ describe("SupplyEnrollmentImport", () => {
     )).not.toBeNull();
     await waitFor(() => expect(mocked(api.getSupplyEnrollmentImport).mock.calls.length).toBeGreaterThan(reads));
     expect(await within(rep).findByText("aplicada")).not.toBeNull();
+    // O relatório refeito no `finish` tem rows_valid 0; os totais usam o rows_valid do resumo (= as aplicadas).
+    expect(within(rep).getByText("8 de 10")).not.toBeNull();
+    expect(within(rep).queryByText("0 de 10")).toBeNull();
     expect(within(rep).queryByRole("button", { name: /^Aplicar/ })).toBeNull();
     expect(within(rep).queryByRole("button", { name: "Descartar" })).toBeNull();
     expect(client.getMutationCache().getAll()).toHaveLength(0);
@@ -239,11 +244,61 @@ describe("SupplyEnrollmentImport", () => {
     setup();
     const rep = await upload();
     expect(await within(rep).findByText("a aplicação parou no meio: aplique de novo para seguir ou descarte as linhas que faltam")).not.toBeNull();
-    expect(within(rep).getByRole("button", { name: "Aplicar 5 linhas" })).not.toBeNull();
+    expect(within(rep).getByRole("button", { name: "Aplicar" })).not.toBeNull();
+    expect(within(rep).queryByRole("button", { name: /^Aplicar \d/ })).toBeNull();
+    expect(within(rep).queryByText(has("nenhuma linha válida"))).toBeNull();
+    fireEvent.click(within(rep).getByRole("button", { name: "Aplicar" }));
+    expect(screen.getByText(INTERRUPTED_APPLY)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     fireEvent.click(within(rep).getByRole("button", { name: "Descartar" }));
     fireEvent.click(within(rep).getByRole("button", { name: "Confirmar" }));
     expect(await within(rep).findByText("Importação descartada: as inscrições já aplicadas ficam; o arquivo foi apagado.")).not.toBeNull();
     expect(api.discardSupplyEnrollmentImport).toHaveBeenCalledWith("si1", 1);
+  });
+
+  it("interrompida com todas as válidas já aplicadas (rows_applied == rows_valid): 'Aplicar' fica e a aplicação sai", async () => {
+    current = supplyImport({ report: report({ rows_valid: 8, rows_applied: 8 }) });
+    mocked(api.applySupplyEnrollmentImport).mockImplementation(() => {
+      current = supplyImport({ status: "applied", version: 2, rows_valid: 8, report: report({ rows_valid: 0, rows_applied: 8 }) });
+      return Promise.resolve(detail());
+    });
+    setup();
+    const rep = await upload();
+    expect(await within(rep).findByText(has("a aplicação parou no meio"))).not.toBeNull();
+    expect(within(rep).queryByText(has("nenhuma linha válida"))).toBeNull();
+    fireEvent.click(within(rep).getByRole("button", { name: "Aplicar" }));
+    expect(screen.getByText(INTERRUPTED_APPLY)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar aplicação" }));
+    await waitFor(() => expect(api.applySupplyEnrollmentImport).toHaveBeenCalledWith("si1", 1));
+    expect(await screen.findByText(has("Pacientes importados: 8 inscrições ativas."))).not.toBeNull();
+  });
+
+  it("uma linha válida: o step-up diz '1 linha vira inscrição ativa'", async () => {
+    current = supplyImport({ rows_valid: 1, report: report({ rows_valid: 1 }) });
+    setup();
+    const rep = await upload();
+    fireEvent.click(await within(rep).findByRole("button", { name: "Aplicar 1 linha" }));
+    expect(screen.getByText("1 linha vira inscrição ativa, com a cota das regras da cidade. As linhas com erro ficam de fora.")).not.toBeNull();
+  });
+
+  it.each([
+    [ "409 supply_enrollment_import_changed", new ApiError(409, { error: "supply_enrollment_import_changed" }, "409") ],
+    [ "500", new ApiError(500, { error: "boom" }, "500") ]
+  ])("%s: a releitura vale para os dois filtros (o outro não guarda a versão velha)", async (_name, err) => {
+    mocked(api.applySupplyEnrollmentImport).mockRejectedValue(err);
+    const { client } = setup();
+    const rep = await upload();
+    const errorsKey = [ SUPPLY_IMPORT_KEY, "si1", "error" ];
+    fireEvent.click(await within(rep).findByLabelText("só com erro"));
+    await waitFor(() => expect(mocked(api.getSupplyEnrollmentImport)).toHaveBeenLastCalledWith("si1", { status: "error", limit: 100 }));
+    await waitFor(() => expect(client.getQueryState(errorsKey)?.status).toBe("success"));
+    fireEvent.click(within(rep).getByLabelText("só com erro"));
+    fireEvent.click(await within(rep).findByRole("button", { name: "Aplicar 8 linhas" }));
+    expect(client.getQueryState(errorsKey)?.isInvalidated).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar aplicação" }));
+    await waitFor(() => expect(api.applySupplyEnrollmentImport).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(client.getQueryState(errorsKey)?.isInvalidated).toBe(true));
+    expect(api.applySupplyEnrollmentImport).toHaveBeenCalledTimes(1);
   });
 
   it("descartar: só leitura depois", async () => {
