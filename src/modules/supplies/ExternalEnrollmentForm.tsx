@@ -12,7 +12,7 @@ import {
 import { UFS } from "../../lib/pharmacy";
 import { STATIC_QUERY, programLabel } from "../../lib/supplies";
 import { suppliesRefusals } from "../../lib/suppliesErrors";
-import { addMonths, normalizeCid, programDraftProblems, type SupplyProgramDraft } from "../../lib/supplyPrograms";
+import { UNIT_TEXT, addMonths, normalizeCid, programDraftProblems, type SupplyProgramDraft } from "../../lib/supplyPrograms";
 import { SegmentedControl } from "../../shell/SegmentedControl";
 import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, fieldLabel, fieldset, legend, row, title } from "../exams/styles";
@@ -34,7 +34,6 @@ export const REPORT_PHRASES: Record<keyof ExternalReportInput, string> = {
 export const REPORT_DATE_MISSING = "informe a data do laudo";
 export const REPORT_DATE_INVALID = "data do laudo inválida";
 export const REPORT_DATE_FUTURE = "a data do laudo não pode ser depois de hoje";
-export const UNIT_PHRASE = "escolha a unidade de retirada preferida";
 
 const squish = (v: string): string => v.trim().replace(/\s+/g, " ");
 
@@ -113,7 +112,7 @@ export function ExternalEnrollmentForm({ patientId, patientName, location, today
       const reportField = /^external_report\.(\w+)$/.exec(r.path)?.[1] as keyof ExternalReportInput | undefined;
       if (reportField && reportField in REPORT_PHRASES) out.fields[r.path] = REPORT_PHRASES[reportField];
       else if (r.path === "cid10" || r.path === "valid_until") out.fields[r.path] = r.text;
-      else if (r.path === "preferred_unit_id") out.fields[r.path] = UNIT_PHRASE;
+      else if (r.path === "preferred_unit_id") out.fields[r.path] = UNIT_TEXT;
       else out.general.push({ key: `${n}-${r.path}-${r.code}`, text: r.text });
     });
     setRefused(out);

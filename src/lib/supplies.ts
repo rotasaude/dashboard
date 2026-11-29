@@ -1,10 +1,10 @@
 // Regras de tela do módulo 27 (insumos na farmácia: retirada pela inscrição, comodato e rótulos; contrato 2026-11-25 §1–§9) sem React.
 // O api é a fonte: cota do ciclo, saldo, SIGTAP, CNS, quem libera a exceção e o teto de tentativas são dele. A tela só não envia o que já
 // sabe que será recusado.
-import type { PharmacySupplyEnrollment, StockItem, SupplyDispensationInput, SupplyOverride, SupplyQuotaBalance } from "./api";
+import type { DispensedItem, PharmacySupplyEnrollment, StockItem, SupplyDispensationInput, SupplyOverride, SupplyQuotaBalance } from "./api";
 import { hasFeature } from "./features";
 import { NOMINAL_QUERY, STATIC_QUERY, canUsePharmacy, cents, fmtQuantity, pharmacyRoles, type Problem } from "./pharmacy";
-import { SUPPLIES_ERRORS } from "./suppliesErrors";
+import { POLICE_REPORT_FORMAT_TEXT, SERIAL_FORMAT_TEXT, SUPPLIES_ERRORS } from "./suppliesErrors";
 
 export { NOMINAL_QUERY, STATIC_QUERY };
 
@@ -162,6 +162,9 @@ export function withdrawalBody(d: WithdrawalDraft): SupplyDispensationInput {
   return body;
 }
 
+// Insumo na linha de uma retirada (catálogo de insumos ou tipo `supply`).
+export const isSupplyItem = (i: DispensedItem): boolean => !!i.supply_catalog_item_id || i.item.item_kind === "supply";
+
 // ─── Comodato ───────────────────────────────────────────────────────────────
 export const SERIAL = /^[0-9A-Za-z./-]{1,40}$/;
 const POLICE_REPORT = /^[0-9A-Za-z./-]{1,40}$/;
@@ -169,11 +172,11 @@ const POLICE_REPORT = /^[0-9A-Za-z./-]{1,40}$/;
 export function serialProblem(raw: string): string | null {
   const t = raw.trim();
   if (t === "") return "informe o número de série do aparelho";
-  return SERIAL.test(t) ? null : "número de série: até 40 letras, números, ponto, barra ou hífen";
+  return SERIAL.test(t) ? null : SERIAL_FORMAT_TEXT;
 }
 
 export function policeReportProblem(raw: string): string | null {
   const t = raw.trim();
   if (t === "") return "informe o número do boletim de ocorrência";
-  return POLICE_REPORT.test(t) ? null : "boletim de ocorrência: até 40 letras, números, ponto, barra ou hífen";
+  return POLICE_REPORT.test(t) ? null : POLICE_REPORT_FORMAT_TEXT;
 }

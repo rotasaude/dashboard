@@ -6,7 +6,7 @@ import {
   type InsulinType, type StomaType, type SupplyEnrollmentDetail, type SupplyGroup, type SupplyProfile, type SupplyProgram, type SupplyProgramAction,
   type SupplyProgramView, type SupplyQuotaRule
 } from "./api";
-import { canUseSupplyPrograms } from "./supplies";
+import { REASON_TEXT, canUseSupplyPrograms } from "./supplies";
 import { SUPPLIES_ERRORS, suppliesError } from "./suppliesErrors";
 import { featureDisabledKey } from "./features";
 
@@ -85,7 +85,8 @@ export function draftsFrom(views: SupplyProgramView[] | undefined, today: string
 const WHOLE = /^\d+$/;
 const inRange = (raw: string, min: number, max: number): boolean => WHOLE.test(raw.trim()) && Number(raw.trim()) >= min && Number(raw.trim()) <= max;
 export const VALIDITY_TEXT = "a validade é de 3 a 12 meses";
-export const OVERRIDE_REASON_TEXT = "a justificativa tem de 10 a 500 caracteres";
+export const OVERRIDE_REASON_TEXT = REASON_TEXT;
+export const UNIT_TEXT = "escolha a unidade de retirada preferida";
 export const OVERRIDE_QUOTA_TEXT = "a cota fixada é um número inteiro de 1 a 9999";
 
 export function programDraftProblems(d: SupplyProgramDraft, today: string): string[] {
@@ -100,7 +101,7 @@ export function programDraftProblems(d: SupplyProgramDraft, today: string): stri
     if (d.insulin === "" || !inRange(d.applications, 0, 10) || !inRange(d.measurements, 0, 10)) out.push(SUPPLIES_ERRORS.invalid_profile);
   } else if (d.stoma === "") out.push("escolha o tipo de estoma");
 
-  if (d.unitId === "") out.push("escolha a unidade de retirada preferida");
+  if (d.unitId === "") out.push(UNIT_TEXT);
 
   if (d.validUntil !== null) {
     // O api aceita de hoje + 3 a hoje + 12 meses, nas duas pontas (draft_input.rb: `on >> 3 .. on >> 12`).

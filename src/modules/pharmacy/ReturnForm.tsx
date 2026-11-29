@@ -10,12 +10,13 @@ import { RETURN_LOT_EXPIRED, fmtQuantity, pharmacyError, returnBody, returnProbl
 import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, box, fieldLabel, muted, row, title } from "../exams/styles";
 import { suppliesError } from "../../lib/suppliesErrors";
+import { isSupplyItem } from "../../lib/supplies";
 import { fmtDay } from "../../lib/exams";
 
 // Insumo: a tabela do módulo 27 primeiro (`ostomy_return_not_allowed`). Medicamento fica no `pharmacyError`, como no 27a: as duas
 // tabelas dão frases diferentes ao mesmo código (`invalid_quantity`).
 const returnError = (err: unknown, item: DispensedItem): string =>
-  item.supply_catalog_item_id || item.item.item_kind === "supply" ? suppliesError(err) : pharmacyError(err);
+  isSupplyItem(item) ? suppliesError(err) : pharmacyError(err);
 
 const EMPTY: ReturnDraft = { quantity: "", reason: "" };
 

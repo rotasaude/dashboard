@@ -8,7 +8,7 @@ import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@
 import { listDispensations, listMyPharmacyLocations, type Dispensation, type DispensationPage, type DispensedItem } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { fmtDateTime } from "../../lib/format";
-import { SUPPLY_ENROLLMENTS_KEY, programLabel } from "../../lib/supplies";
+import { SUPPLY_ENROLLMENTS_KEY, isSupplyItem, programLabel } from "../../lib/supplies";
 import {
   NOMINAL_QUERY, PH_DISPENSATIONS_KEY, PH_LOCATIONS_KEY, PH_MOVEMENTS_KEY, PH_POSITIONS_KEY, STATIC_QUERY, cents, fmtQuantity, locationRoles, pharmacyError,
   pharmacyRoleLabel, returnControlled, returnRemaining
@@ -24,7 +24,6 @@ export const RETURN_SAVED_TEXT = "Devolução registrada.";
 const itemList: CSSProperties = { margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 };
 
 // Módulo 27 (decisão 17): a bolsa de estomia entregue não volta ao estoque (o api recusa com `ostomy_return_not_allowed`).
-const isSupply = (i: DispensedItem): boolean => !!i.supply_catalog_item_id || i.item.item_kind === "supply";
 const isOstomyBag = (i: DispensedItem): boolean => i.item.group === "ostomy_bag";
 
 interface Returning { dispensationId: string; itemId: string }
@@ -67,7 +66,7 @@ export function PatientHistory({ patientId }: { patientId: string }) {
     void queryClient.invalidateQueries({ queryKey: [ PH_POSITIONS_KEY ] });
     void queryClient.invalidateQueries({ queryKey: [ PH_MOVEMENTS_KEY ] });
     // Insumo: o saldo voltou à cota da inscrição (a chave casa por prefixo com o paciente).
-    if (targetItem && isSupply(targetItem)) void queryClient.invalidateQueries({ queryKey: [ SUPPLY_ENROLLMENTS_KEY ] });
+    if (targetItem && isSupplyItem(targetItem)) void queryClient.invalidateQueries({ queryKey: [ SUPPLY_ENROLLMENTS_KEY ] });
     setReturning(null);
     setNotice(RETURN_SAVED_TEXT);
   }
