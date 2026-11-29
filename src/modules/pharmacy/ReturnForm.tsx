@@ -9,7 +9,13 @@ import { errorCode, recordReturn, type Dispensation, type DispensedItem } from "
 import { RETURN_LOT_EXPIRED, fmtQuantity, pharmacyError, returnBody, returnProblems, returnRemaining, type ReturnDraft } from "../../lib/pharmacy";
 import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, box, fieldLabel, muted, row, title } from "../exams/styles";
+import { suppliesError } from "../../lib/suppliesErrors";
 import { fmtDay } from "../../lib/exams";
+
+// Insumo: a tabela do módulo 27 primeiro (`ostomy_return_not_allowed`). Medicamento fica no `pharmacyError`, como no 27a: as duas
+// tabelas dão frases diferentes ao mesmo código (`invalid_quantity`).
+const returnError = (err: unknown, item: DispensedItem): string =>
+  item.supply_catalog_item_id || item.item.item_kind === "supply" ? suppliesError(err) : pharmacyError(err);
 
 const EMPTY: ReturnDraft = { quantity: "", reason: "" };
 
@@ -32,7 +38,7 @@ export function ReturnForm({ dispensation, item, onDone, onCancel }: {
     try {
       onDone(await recordReturn(returnBody(draft, item, dispensation.location.id)));
     } catch (err) {
-      setProblems([ errorCode(err) === "lot_expired" ? RETURN_LOT_EXPIRED : pharmacyError(err) ]);
+      setProblems([ errorCode(err) === "lot_expired" ? RETURN_LOT_EXPIRED : returnError(err, item) ]);
       setBusy(false);
     }
   }
