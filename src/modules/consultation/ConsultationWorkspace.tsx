@@ -28,6 +28,7 @@ import { allowedTypes, canRequestRegulation } from "../../lib/regulation";
 import { canRequestTfd } from "../../lib/tfd";
 import { DENTAL_DISABLED, canUseDental, dentalError, dentalRole, offeredKinds } from "../../lib/dental";
 import { canSeePsychosocialLink } from "../../lib/psychosocial";
+import { canUseSupplyPrograms } from "../../lib/supplies";
 import { supplyProgramsSectionOn } from "../../lib/supplyPrograms";
 
 interface Props {
@@ -101,6 +102,9 @@ export function ConsultationWorkspace(props: Props) {
   // Módulo 27 insumos (Task 5): "Programas de insumos" no rascunho, de médico ou enfermeiro, só na consulta comum (N7). Depois de
   // finalizar, nenhuma releitura das inscrições: o atendimento fecha e o api recusaria a leitura em contexto (A3).
   const supplyProgramsOn = !!consultation && supplyProgramsSectionOn(user, consultation, !!props.urgency);
+  // Task 6: o cartão das inscrições no Resumo. Finalizada a consulta o atendimento fecha e o api dá 403 na leitura em contexto (A3):
+  // o cartão sai da tela, como o bloco do rascunho, e nada o relê.
+  const suppliesCardOn = canUseSupplyPrograms(user) && consultation?.status !== "finalized";
   // `regulation_not_sent` da finalização, só na memória (o GET da consulta não o traz).
   const [ notSent, setNotSent ] = useState<RegulationNotSent[]>([]);
   // Aba Documentos: o editor continua montado (escondido) para o autosave não
@@ -191,6 +195,7 @@ export function ConsultationWorkspace(props: Props) {
             exams={examsOn ? { patientId: record.data.patient.id, consultationId: consultation?.status === "draft" ? consultation.id : null } : undefined}
             timeline={timelineOn ? { subject: { attendanceId: props.attendanceId }, searchDelayMs: props.searchDelayMs } : undefined}
             psychosocial={canSeePsychosocialLink(user) ? { patientId: record.data.patient.id, canRefer: true } : undefined}
+            supplies={suppliesCardOn ? { patientId: record.data.patient.id } : undefined}
             besideProblems={documentsOn ? (
             <MedicationsBlock patientId={record.data.patient.id} unitId={props.unit.id} searchDelayMs={props.searchDelayMs}
               draftConsultationId={consultation?.status === "draft" ? consultation.id : null} />

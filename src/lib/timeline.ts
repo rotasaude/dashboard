@@ -29,7 +29,8 @@ export const TIMELINE_KINDS: { key: TimelineKind; label: string }[] = [
   { key: "psychosocial_link", label: "CAPS" },
   { key: "urgency", label: "Urgência" },
   { key: "home_visit", label: "Visita domiciliar" },
-  { key: "collective_activity", label: "Atividade coletiva" }
+  { key: "collective_activity", label: "Atividade coletiva" },
+  { key: "supply_enrollment", label: "Programa de insumos" }
 ];
 // Módulo 31 (P18): `psychosocial` é o kind da linha do tempo só do CAPS (GET /psychosocial/enrollments/:id/timeline); nunca entra no
 // filtro da geral (o api recusa com 422 invalid_kinds), mas ganha rótulo.
@@ -47,14 +48,16 @@ const EXTRA_KIND_LABEL: Record<string, string> = { psychosocial: "CAPS" };
 // do api). O filtro "Urgência" só existe com `canUseUrgency`; a entrada abre a consulta finalizada do 19a (Q27) pelo caminho de sempre.
 // Módulo 24b: "Visita domiciliar" (`canUseHomeVisits`) e "Atividade coletiva" (`canUseCollectiveActivities`) só no filtro com o interruptor; a entrada fica
 // na lista com ele desligado. A visita não abre detalhe nesta entrega (D-13): o resumo do api já traz desfecho, motivos e medidas, e vai como veio (Q58).
+// Módulo 27 insumos (Task 6): "Programa de insumos" (`canUseSupplyPrograms`) só no filtro com o interruptor; a entrada fica na lista com ele
+// desligado. Só o profissional a recebe; o api manda status "recorded", título e resumo prontos e `unit` nulo sem unidade preferida (A4).
 export function timelineKinds(
   examTracking: boolean, procedureBilling = false, pharmacy = false, vaccination = false, transport = false, psychosocial = false,
-  urgency = false, homeVisits = false, collective = false
+  urgency = false, homeVisits = false, collective = false, supplies = false
 ): typeof TIMELINE_KINDS {
   return TIMELINE_KINDS.filter((k) =>
     (k.key !== "exam" || examTracking) && (k.key !== "procedure" || procedureBilling) && (k.key !== "dispensation" || pharmacy) && (k.key !== "vaccination" || vaccination) && (k.key !== "transport" || transport)
     && (k.key !== "psychosocial_link" || psychosocial) && (k.key !== "urgency" || urgency)
-    && (k.key !== "home_visit" || homeVisits) && (k.key !== "collective_activity" || collective));
+    && (k.key !== "home_visit" || homeVisits) && (k.key !== "collective_activity" || collective) && (k.key !== "supply_enrollment" || supplies));
 }
 
 export const ALL_FILTERS: TimelineFilters = { kinds: [], from: "", to: "" };
