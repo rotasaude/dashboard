@@ -10,6 +10,8 @@ import {
 import { fmtDay } from "./audiencePhrase";
 import { dentalFieldsFrom, dentalPayload } from "./dental";
 import { parseVitals, screeningError, vitalsFormFrom, type VitalsForm, type VitalsProblems } from "./screening";
+import { draftsFrom, supplyProgramsPayload, type SupplyProgramDraft } from "./supplyPrograms";
+import { todayInCity } from "./campaigns";
 
 export const RECORD_KEY = "attendanceRecord";
 export const CONSULTATION_KEY = "consultation";
@@ -54,9 +56,17 @@ export interface ConsultationDraft {
   exams: ExamRequest[];
   // Módulo 28: o bloco odontológico; null na consulta comum.
   dental: DentalFields | null;
+  // Módulo 27 insumos (pré-voo B2): as linhas do bloco `supply_programs`; null = a chave não vai no corpo (a consulta de hoje).
+  supplyPrograms: SupplyProgramDraft[] | null;
 }
 
-export function draftFrom(c: Consultation): ConsultationDraft {
+// B2 (Q22): sem a chave, o api mantém o bloco gravado. Na consulta `general` sem urgência, a chave vai sempre que a seção aparece
+// ou que o rascunho lido já tem linhas (`[]` limpa o bloco); fora dela, nunca (o api recusaria o PATCH inteiro).
+export function supplyProgramsKeyOn(c: Consultation, o: { section: boolean; urgency: boolean }): boolean {
+  return (c.kind ?? "general") === "general" && !o.urgency && (o.section || (c.supply_programs?.length ?? 0) > 0);
+}
+
+export function draftFrom(c: Consultation, o: { supplyPrograms?: boolean; today?: string } = {}): ConsultationDraft {
   return {
     soap: { subjective: c.subjective ?? "", objective: c.objective ?? "", assessment: c.assessment ?? "", plan: c.plan ?? "" },
     vitals: vitalsFormFrom(c.vitals ?? {}),
@@ -64,21 +74,24 @@ export function draftFrom(c: Consultation): ConsultationDraft {
     problems: c.evaluated_problems ?? [],
     conducts: c.conducts ?? [],
     exams: c.exam_requests ?? [],
-    dental: c.kind === "dental" ? dentalFieldsFrom(c) : null
+    dental: c.kind === "dental" ? dentalFieldsFrom(c) : null,
+    supplyPrograms: o.supplyPrograms ? draftsFrom(c.supply_programs, o.today ?? todayInCity()) : null
   };
 }
 
 export interface DraftCheck { input: ConsultationDraftInput; vitalsProblems: VitalsProblems; tooLong: SoapField[] }
 
-// Sinal com problema fica fora do corpo (o api recusaria o PATCH inteiro).
-export function checkDraft(d: ConsultationDraft): DraftCheck {
+// Sinal com problema fica fora do corpo (o api recusaria o PATCH inteiro). A linha de insumo com problema também; a chave
+// `supply_programs` vai sempre que `supplyPrograms` não é null, mesmo vazia (B2).
+export function checkDraft(d: ConsultationDraft, today?: string): DraftCheck {
   const { vitals, problems } = parseVitals(d.vitals);
   // Módulo 28 (Ruling 5, O25): na odontológica o tipo de atendimento é só `dental.care_type` — nada no topo; a comum não muda.
   const input: ConsultationDraftInput = {
     subjective: d.soap.subjective, objective: d.soap.objective, assessment: d.soap.assessment, plan: d.soap.plan,
     vitals, ...(d.dental ? {} : { care_type: d.careType === "" ? null : d.careType }),
     evaluated_problems: d.problems, conducts: d.conducts, exam_requests: d.exams.map(examPayload),
-    ...(d.dental ? { dental: dentalPayload(d.dental) } : {})
+    ...(d.dental ? { dental: dentalPayload(d.dental) } : {}),
+    ...(d.supplyPrograms ? { supply_programs: supplyProgramsPayload(d.supplyPrograms, today ?? todayInCity()) } : {})
   };
   return {
     input,

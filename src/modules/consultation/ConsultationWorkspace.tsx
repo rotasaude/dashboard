@@ -28,6 +28,7 @@ import { allowedTypes, canRequestRegulation } from "../../lib/regulation";
 import { canRequestTfd } from "../../lib/tfd";
 import { DENTAL_DISABLED, canUseDental, dentalError, dentalRole, offeredKinds } from "../../lib/dental";
 import { canSeePsychosocialLink } from "../../lib/psychosocial";
+import { supplyProgramsSectionOn } from "../../lib/supplyPrograms";
 
 interface Props {
   attendanceId: string;
@@ -97,6 +98,9 @@ export function ConsultationWorkspace(props: Props) {
   const regulationOn = canRequestRegulation(user) && allowedTypes(consultation?.cbo_code).length > 0 && !baseline;
   // Módulo 30 (F-30.5): "Pedir TFD" na consulta finalizada; TFD usável (tfd + transporte + prontuário) e CBO 225 da consulta.
   const tfdOn = canRequestTfd(user, consultation?.cbo_code) && !baseline;
+  // Módulo 27 insumos (Task 5): "Programas de insumos" no rascunho, de médico ou enfermeiro, só na consulta comum (N7). Depois de
+  // finalizar, nenhuma releitura das inscrições: o atendimento fecha e o api recusaria a leitura em contexto (A3).
+  const supplyProgramsOn = !!consultation && supplyProgramsSectionOn(user, consultation, !!props.urgency);
   // `regulation_not_sent` da finalização, só na memória (o GET da consulta não o traz).
   const [ notSent, setNotSent ] = useState<RegulationNotSent[]>([]);
   // Aba Documentos: o editor continua montado (escondido) para o autosave não
@@ -245,6 +249,7 @@ export function ConsultationWorkspace(props: Props) {
                 notifications={canSuggestNotification(user) && cboCanNotify(consultation.cbo_code)}
                 dental={isDental && role ? { role, baseline, sex: record.data.patient.sex } : undefined}
                 urgency={props.urgency}
+                supplyPrograms={supplyProgramsOn ? { patientId: consultation.patient_id } : undefined}
                 autosaveDelayMs={props.autosaveDelayMs} searchDelayMs={props.searchDelayMs}
                 onFinalized={(c) => { setNotSent(c.regulation_not_sent ?? []); setConsultation(c); restartRereads(); void rereadProblems(c.id); props.onFinalized(); }}
                 onLocked={(message) => void reload(message)} />

@@ -22,6 +22,11 @@ export function canEnrollSupplies(user: SessionLike, cboCode: string): boolean {
   return canUseSupplyPrograms(user) && (cboCode.startsWith("225") || cboCode.startsWith("2235"));
 }
 
+// A seção "Programas de insumos" no rascunho: quem inscreve, só na consulta `general` (N7: o api recusa o bloco em outra, mesmo `[]`).
+export function supplyProgramsSectionOn(user: SessionLike, c: { kind?: string; cbo_code: string }, urgency: boolean): boolean {
+  return canEnrollSupplies(user, c.cbo_code) && (c.kind ?? "general") === "general" && !urgency;
+}
+
 // ─── Linhas do rascunho ─────────────────────────────────────────────────────
 // A1 (Q22): uma linha por programa; o api recusa programa repetido.
 export const MAX_PROGRAM_LINES = 2;

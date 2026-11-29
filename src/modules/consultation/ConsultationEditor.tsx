@@ -5,14 +5,18 @@
 // a autora o vê. "Finalizar" pede o desfecho com a mesma tela do "Encerrar",
 // espera o salvamento em curso e manda; a consulta finalizada não muda mais.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ApiError, errorCode, finalizeConsultation, saveConsultationDraft,
   type ClinicalRecord, type Consultation, type ConsultationOptions, type DentalPlan, type DentalRole, type HealthUnit, type Sex
 } from "../../lib/api";
 import {
-  SOAP_FIELDS, TEXT_MAX_LABEL, blockedReason, checkDraft, consultationError, consultationMessage, draftFrom, finalizeProblems,
+  SOAP_FIELDS, TEXT_MAX_LABEL, blockedReason, checkDraft, consultationError, consultationMessage, draftFrom, finalizeProblems, supplyProgramsKeyOn,
   type ConsultationDraft, type DraftCheck
 } from "../../lib/consultation";
+import { featureDisabledKey } from "../../lib/features";
+import { PATIENT_SUPPLY_ENROLLMENTS_KEY } from "../../lib/supplies";
+import { supplyProgramsFinalizeError, supplyProgramsMissing } from "../../lib/supplyPrograms";
 import { dentalApiProblems, dentalError, dentalFinalizeProblems, isCancelPlanPath, linkPlanItem, planCancelPathIndex, planItemPathIndex, withoutPlanChange } from "../../lib/dental";
 import { DentalEditor } from "../dental/DentalEditor";
 import { EMPTY_OUTCOME, outcomeBody, outcomeProblem, outcomeView, type OutcomeDraft } from "../../lib/outcome";
@@ -30,6 +34,7 @@ import { ExamRequestsField } from "./ExamRequestsField";
 import { NotificationSuggestions } from "./NotificationSuggestions";
 import { RegulationRequestsField } from "./RegulationRequestsField";
 import { REGULATION_REQUIRED_CODE, REGULATION_REQUIRED_TEXT, regulationFinalizeError } from "../../lib/regulation";
+import { SupplyProgramsField, SupplyProgramsOffNotice, quotasByProgram, type SupplyProgramsIssue } from "./SupplyProgramsField";
 
 export interface ConsultationEditorProps {
   // Módulo 21a: prioridade de cada exame (com exam_tracking ligado).
@@ -51,6 +56,8 @@ export interface ConsultationEditorProps {
   // Módulo 32a (contrato §7, §14 Q10): a consulta de urgência — sem tipo de atendimento (o api recusa `care_type`), sem o desfecho
   // do 13, finaliza com `{}` e não encerra o atendimento; o exame sem prioridade nasce urgente no api.
   urgency?: boolean;
+  // Módulo 27 insumos (Task 5): a seção "Programas de insumos" (médico ou enfermeiro, consulta `general`, com `supply_programs`).
+  supplyPrograms?: { patientId: string };
   onFinalized(c: Consultation): void;
   onLocked(message: string): void;
 }
@@ -73,8 +80,8 @@ export const URGENCY_OUTCOME_LATER = "O desfecho da urgência vem depois de fina
 const UNSAVED_DRAFT_TEXT = "o rascunho não foi salvo — veja o aviso no topo da consulta e tente de novo";
 
 // Na urgência, o rascunho vai sem `care_type` (o api recusaria o PATCH inteiro).
-function checkFor(d: ConsultationDraft, urgency: boolean): DraftCheck {
-  const check = checkDraft(d);
+function checkFor(d: ConsultationDraft, urgency: boolean, today: string): DraftCheck {
+  const check = checkDraft(d, today);
   if (!urgency) return check;
   const { care_type: _careType, ...input } = check.input;
   return { ...check, input };
@@ -83,9 +90,19 @@ function checkFor(d: ConsultationDraft, urgency: boolean): DraftCheck {
 export function ConsultationEditor(props: ConsultationEditorProps) {
   const { consultation, record, options, unit, units } = props;
   const urgency = !!props.urgency;
-  const [ draft, setDraft ] = useState<ConsultationDraft>(() => draftFrom(consultation));
+  const queryClient = useQueryClient();
+  const today = todayInCity();
+  // B2: a chave `supply_programs` vai (sempre, mesmo `[]`) ou nunca, decidido ao abrir o rascunho.
+  const [ supplyKey ] = useState(() => supplyProgramsKeyOn(consultation, { section: !!props.supplyPrograms, urgency }));
+  const [ draft, setDraft ] = useState<ConsultationDraft>(() => draftFrom(consultation, { supplyPrograms: supplyKey, today }));
   // Mesma forma (e ordem de chaves) do `value` do autosave: abrir o rascunho não dispara PATCH.
-  const [ initialKey ] = useState(() => JSON.stringify(checkFor(draftFrom(consultation), urgency).input));
+  const [ initialKey ] = useState(() => JSON.stringify(checkFor(draftFrom(consultation, { supplyPrograms: supplyKey, today }), urgency, today).input));
+  // Módulo 27 insumos: a cota calculada pelo api (a do rascunho lido, depois a de cada PATCH), pelo programa da linha (A1);
+  // a recusa do bloco (A2, B2) e os programas do último corpo enviado, para ler o `path` `supply_programs[i]`.
+  const [ supplyQuotas, setSupplyQuotas ] = useState(() => quotasByProgram(consultation.supply_programs));
+  const [ supplyIssue, setSupplyIssue ] = useState<SupplyProgramsIssue | null>(null);
+  const sentPrograms = useRef<string[]>([]);
+  const reread = useRef<string | null>(null);
   const [ locked, setLocked ] = useState(false);
   const lockedRef = useRef(false);
   // Selado: o rascunho já foi salvo e a finalização está a caminho; nada mais se edita nem se salva.
@@ -110,13 +127,44 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
     return true;
   }
 
-  const check = checkFor(draft, urgency);
+  // A recusa do bloco de insumos (no PATCH ou na finalização): a frase, a linha pelo `path` e, no 409 de inscrição, UMA releitura
+  // das inscrições do paciente por recusa nova (A2, A3: só com a consulta ainda em rascunho). Nada é reenviado sozinho.
+  function supplyRefused(err: unknown, stage: SupplyProgramsIssue["stage"]): string | null {
+    if (!supplyKey) return null;
+    const text = supplyProgramsFinalizeError(err);
+    if (text === null) return null;
+    const path = err instanceof ApiError ? (err.body as { path?: unknown } | null)?.path : undefined;
+    const index = typeof path === "string" ? /^supply_programs\[(\d+)\]/.exec(path) : null;
+    const program = index ? sentPrograms.current[Number(index[1])] ?? null : null;
+    setSupplyIssue({ program, text, stage, off: featureDisabledKey(err) === "supply_programs" });
+    const code = errorCode(err);
+    if (code === "enrollment_exists" || code === "enrollment_not_active") {
+      const key = `${code}:${program ?? ""}`;
+      if (reread.current !== key) {
+        reread.current = key;
+        void queryClient.invalidateQueries({ queryKey: [ PATIENT_SUPPLY_ENROLLMENTS_KEY ] });
+      }
+    }
+    return text;
+  }
+
+  const check = checkFor(draft, urgency, today);
   const blocked = blockedReason(check);
   const autosave = useAutosave({
     value: check.input, initialKey, blockedReason: blocked, enabled: !locked && !sealing, delayMs: props.autosaveDelayMs ?? 1500,
-    save: (input) => saveConsultationDraft(consultation.id, input),
-    describe: dental ? dentalError : consultationError,
-    onError: (err) => { lock(err); }
+    save: async (input) => {
+      sentPrograms.current = (input.supply_programs ?? []).map((l) => l.program);
+      const saved = await saveConsultationDraft(consultation.id, input);
+      if (input.supply_programs) {
+        setSupplyQuotas(quotasByProgram(saved.supply_programs));
+        setSupplyIssue(null);
+        reread.current = null;
+      }
+      return saved;
+    },
+    // A2: a recusa do bloco de insumos antes da frase da consulta.
+    describe: (err) => (supplyKey ? supplyProgramsFinalizeError(err) : null) ?? (dental ? dentalError : consultationError)(err),
+    onError: (err) => { if (!lock(err)) supplyRefused(err, "save"); }
   });
 
   // Módulo 25: o api lê o rascunho SALVO, então as sugestões só são relidas quando o autosave assenta.
@@ -137,7 +185,6 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
   // Abre à vista, com o foco no título (AT-07).
   const revealRef = useReveal<HTMLElement>(true);
 
-  const today = todayInCity();
   const { referralUnitId } = outcomeView(outcome, props.referenceUnitIds, unit, units);
   const outcomeIssue = urgency ? null : outcomeProblem(outcome, referralUnitId, !!props.regulation && regulationCount > 0);
   // O problema da FAO (problem_required) já sai do finalizeProblems: uma frase só por falta.
@@ -145,7 +192,9 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
     ? dentalFinalizeProblems(draft.dental, { ...dental, problemsCount: draft.problems.length, plan: dentalPlan })
       .filter((p) => p.code !== "problem_required").map((p) => p.text)
     : [];
-  const missing = [ ...new Set([ ...finalizeProblems(check, mode), ...dentalMissing, ...(outcomeIssue ? [ outcomeIssue ] : []) ]) ];
+  const missing = [ ...new Set([
+    ...finalizeProblems(check, mode), ...dentalMissing, ...supplyProgramsMissing(draft.supplyPrograms ?? [], today), ...(outcomeIssue ? [ outcomeIssue ] : [])
+  ]) ];
   const set = (patch: Partial<ConsultationDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   // Um salvamento que dá certo depois da falha apaga o aviso velho de "rascunho não salvo".
@@ -156,6 +205,7 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
   async function confirm() {
     if (busy || locked || missing.length > 0) return;
     setBusy(true); setError(null); setRefusals([]);
+    setSupplyIssue((i) => (i?.stage === "finalize" ? null : i));
     try {
       if (!(await autosave.flush())) {
         if (!lockedRef.current) setError(UNSAVED_DRAFT_TEXT);
@@ -165,7 +215,10 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
       props.onFinalized(await finalizeConsultation(consultation.id, urgency ? null : outcomeBody(outcome, referralUnitId)));
     } catch (err) {
       if (!lock(err)) {
-        if (dental) dentalRefused(err);
+        // A recusa do bloco de insumos (Materialize desfaz tudo; a consulta segue rascunho) antes da frase da consulta.
+        const supplyText = supplyRefused(err, "finalize");
+        if (supplyText) setError(supplyText);
+        else if (dental) dentalRefused(err);
         else {
           const regulationText = regulationFinalizeError(err);
           if (regulationText) setRegulationKey((k) => k + 1);
@@ -252,6 +305,17 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
       {mode !== "baseline" && (
         <ExamRequestsField value={draft.exams} onChange={(exams) => set({ exams })} cid10Allowed={options.cid10_allowed_for_cbo}
           searchDelayMs={props.searchDelayMs} priorityOn={props.examPriority} defaultPriority={urgency ? "urgent" : "routine"} />
+      )}
+      {props.supplyPrograms && draft.supplyPrograms && (
+        <SupplyProgramsField patientId={props.supplyPrograms.patientId} value={draft.supplyPrograms} units={units} today={today}
+          quotasFromApi={supplyQuotas} issue={supplyIssue} onChange={(supplyPrograms) => set({ supplyPrograms })}
+          onRemoveBlock={() => set({ supplyPrograms: [] })} />
+      )}
+      {/* B2: sem a seção (o interruptor saiu da sessão), o bloco gravado ainda pode travar o rascunho; a remoção fica à mão. */}
+      {!props.supplyPrograms && supplyIssue?.off && (
+        <section aria-label="Programas de insumos" style={box}>
+          <SupplyProgramsOffNotice onRemove={() => set({ supplyPrograms: [] })} />
+        </section>
       )}
       {/* Módulo 25 (ADR 0043): a notificação nunca bloqueia a finalização — fora de `missing`, de
           `finalizeProblems` e de `blockedFinal`; a falha dela só aparece nela. */}
