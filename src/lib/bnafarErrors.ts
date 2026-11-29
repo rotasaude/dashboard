@@ -49,7 +49,7 @@ export const BNAFAR_ERRORS: Record<string, string> = {
   rejected: "a BNAFAR recusou a remessa",
   // Planilha do saldo inicial (códigos de linha).
   cnes_unknown: "o CNES da linha não é de nenhum local de estoque da cidade",
-  invalid_product_type: "tipo de produto da linha desconhecido",
+  invalid_product_type: "tipo_produto deve ser medicamento, vacina, vetorial ou insumo",
   product_unknown: "produto da linha não encontrado no catálogo",
   item_not_allowed_here: "este item não entra neste local",
   domain_disabled: "o tipo de produto desta linha está desligado nesta cidade",

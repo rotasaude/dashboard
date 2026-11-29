@@ -24,6 +24,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
         return (
           <button
             key={opt.key}
+            type="button"
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.key)}

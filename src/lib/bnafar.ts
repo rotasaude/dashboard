@@ -61,6 +61,15 @@ export const KIND_DOMAIN: Record<string, StockDomain> = {
   central: "medication", unit: "medication", vaccine_room: "immunobiological", cold_chain_central: "immunobiological", vector_control: "vector_control"
 };
 
+// A6 (Q20): o prefixo do `item_key` da pendência (`medication:`, `supply:`, `vector_control:`, `immunobiological:`) dá o domínio; o que
+// não for dos quatro dá null, e quem chama usa o rótulo neutro da pendência (nunca a frase do medicamento).
+export type ItemDomain = "medication" | "supply" | "vector_control" | "immunobiological";
+const ITEM_DOMAINS: string[] = [ "medication", "supply", "vector_control", "immunobiological" ];
+export function bnafarItemDomain(itemKey: string): ItemDomain | null {
+  const prefix = itemKey.split(":", 1)[0];
+  return ITEM_DOMAINS.includes(prefix) && itemKey.includes(":") ? (prefix as ItemDomain) : null;
+}
+
 const LOT_FIELDS: BnafarField[] = [ "unit_price_cents", "manufacturer_cnpj", "anvisa_registration", "health_program", "ampp_code" ];
 
 // Campos exigidos na entrada e na abertura: os do domínio do local, só se o `GET /pharmacy/bnafar/domains` o lista em `enabled_domains`

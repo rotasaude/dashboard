@@ -49,7 +49,7 @@ describe("openingImport", () => {
     expect(ROW_CODES).toHaveLength(22);
     for (const code of ROW_CODES) {
       expect(ROW_ERRORS[code], code).toBe(BNAFAR_ERRORS[code]);
-      expect(rowErrorText(code)).not.toContain("_");
+      expect(rowErrorText(code).replaceAll("tipo_produto", "")).not.toContain("_"); // a coluna da planilha (Q12)
     }
     expect(rowErrorText("ampp_missing")).toBe("falta o AMPP: este item tem VMP e o AMPP é obrigatório");
     expect(rowErrorText("ampp_unknown")).toBe("esta apresentação (AMPP) não está no catálogo OBM");
@@ -92,5 +92,8 @@ describe("openingImport", () => {
     expect(discardedText).toBe("Importação descartada; o arquivo foi apagado.");
     expect(missingSendFieldsText(1)).toBe("1 linha sem os dados do envio — os lotes ficam nas Pendências do envio à BNAFAR");
     expect(missingSendFieldsText(3)).toBe("3 linhas sem os dados do envio — os lotes ficam nas Pendências do envio à BNAFAR");
+  });
+  it("invalid_product_type da planilha cita o insumo (Q12)", () => {
+    expect(ROW_ERRORS.invalid_product_type).toBe("tipo_produto deve ser medicamento, vacina, vetorial ou insumo");
   });
 });

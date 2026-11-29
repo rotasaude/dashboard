@@ -8,6 +8,7 @@ import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { DispenseForm } from "./DispenseForm";
 import { renderWithProviders } from "../../test/campaignFixtures";
+import { supplyUser } from "../../test/suppliesFixtures";
 import { AMOXI, CLONA, TODAY27, UBS_FARM, dispensation, lotBalance, phUser, position, prescription, rxItem, stockLot } from "../../test/pharmacyFixtures";
 
 afterEach(cleanup);
@@ -213,5 +214,16 @@ describe("DispenseForm", () => {
     await waitFor(() => expect((screen.getByLabelText(`Lote — ${CLON}`) as HTMLSelectElement).value).toBe("lot2"));
     text(`Quantidade — ${CLON} (comprimido)`, "30");
     expect(screen.getByText(/número da notificação/i)).not.toBeNull();
+  });
+
+  it("módulo 27 insumos: com pharmacy_supplies ligado, a busca do item livre segue sem o segundo argumento", async () => {
+    mocked(api.fetchCurrentSession).mockResolvedValue(supplyUser([ "pharmacist" ]));
+    mocked(api.searchPharmacyItems).mockResolvedValue([ AMOXI ]);
+    const free = prescription({ items: [ rxItem({ id: "pi9", catalog_item_id: null, printed_description: "amoxicilina caps" }) ] });
+    renderForm(free);
+    text("Item do catálogo para amoxicilina caps", "amox");
+    await screen.findByRole("button", { name: "Amoxicilina 500 mg cápsula · cápsula" });
+    expect(mocked(api.searchPharmacyItems)).toHaveBeenCalledWith("amox");
+    expect(mocked(api.searchPharmacyItems).mock.calls.every((c) => c.length === 1)).toBe(true);
   });
 });

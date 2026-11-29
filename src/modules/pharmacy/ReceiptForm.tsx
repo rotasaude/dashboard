@@ -6,6 +6,8 @@
 // entrada e relê as posições. Nada em URL, log ou storage.
 // Módulo 35a (D-8, Q21): no local `vector_control` a busca é a dos produtos de campo (com `domain`), a linha manda `vector_product_id`
 // (nunca `catalog_item_id`) e não há embalagem; o api recusa o lote de outro domínio com `item_not_allowed_here` (a frase do 27a).
+// Módulo 27 insumos (Q9): fora do local vector_control e com `canUseSupplies`, "Insumo" troca a busca pela dos materiais; as duas espécies
+// convivem na mesma nota e a linha do material manda `supply_catalog_item_id` (sem `catalog_item_id`, sem AMPP).
 import { useState, type CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { recordOpening, recordReceipt, type PharmacyLocation, type StockItem, type StockReceipt } from "../../lib/api";
@@ -14,6 +16,9 @@ import {
   receiptItems, receiptProblems, type ReceiptLine
 } from "../../lib/pharmacy";
 import { bnafarFieldsFor, entryProblems } from "../../lib/bnafar";
+import { canUseSupplies } from "../../lib/supplies";
+import { useAuth } from "../../lib/auth";
+import { SegmentedControl } from "../../shell/SegmentedControl";
 import { Tag } from "../../components/Tag";
 import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { ItemSearch } from "./ItemSearch";
@@ -22,6 +27,8 @@ import { alert, box, checkLabel, fieldLabel, muted, row } from "../exams/styles"
 
 type Shown = { key: string; text: string };
 type Kind = "invoice" | "donation";
+type Entry = "medication" | "supply";
+const ENTRY_OPTIONS: { key: Entry; label: string }[] = [ { key: "medication", label: "Medicamento" }, { key: "supply", label: "Insumo" } ];
 
 export function ReceiptForm({ location, mode, today, delayMs, onStart, onDone }: {
   location: PharmacyLocation; mode: "receipt" | "opening"; today: string; delayMs?: number; onStart?(): void; onDone(r: StockReceipt): void;
@@ -36,6 +43,10 @@ export function ReceiptForm({ location, mode, today, delayMs, onStart, onDone }:
   const [ busy, setBusy ] = useState(false);
   const opening = mode === "opening";
   const vector = isVectorLocation(location);
+  const { user } = useAuth();
+  const [ entry, setEntry ] = useState<Entry>("medication");
+  const supplies = !vector && canUseSupplies(user);
+  const supply = supplies && entry === "supply";
   const many = lines.length > 1;
   const flagged = new Set(shown.map((s) => s.key));
   // Módulo 27b (Q41): só o domínio em `enabled_domains` do api exige os campos do envio; sem a lista ou com falha, nada é exigido.
@@ -62,7 +73,7 @@ export function ReceiptForm({ location, mode, today, delayMs, onStart, onDone }:
     if (busy) return;
     onStart?.();
     const doc = { kind: opening ? ("opening" as const) : kind, number, supplier };
-    const local = receiptProblems(lines, today, doc, vector, required);
+    const local = receiptProblems(lines, today, doc, vector, required, supply);
     if (local.length > 0) { setShown(local.map((p) => ({ key: p.path, text: p.text }))); return; }
     setShown([]); setBusy(true);
     const sent = lines;
@@ -109,9 +120,12 @@ export function ReceiptForm({ location, mode, today, delayMs, onStart, onDone }:
           </div>
         </div>
       )}
+      {supplies && <SegmentedControl options={ENTRY_OPTIONS} value={entry} onChange={setEntry} />}
       {vector
-        ? <ItemSearch label="Buscar produto de controle vetorial" domain="vector_control" onPick={add} delayMs={delayMs} disabled={busy} />
-        : <ItemSearch label="Buscar medicamento" onPick={add} delayMs={delayMs} disabled={busy} />}
+        ? <ItemSearch label="Buscar produto de controle vetorial" kind="vector_control" onPick={add} delayMs={delayMs} disabled={busy} />
+        : supply
+          ? <ItemSearch label="Buscar material" kind="supply" onPick={add} delayMs={delayMs} disabled={busy} />
+          : <ItemSearch label="Buscar medicamento" onPick={add} delayMs={delayMs} disabled={busy} />}
       {lines.map((l) => {
         const item = l.item;
         const unit = item?.dispensing_unit ?? "";
@@ -145,7 +159,7 @@ export function ReceiptForm({ location, mode, today, delayMs, onStart, onDone }:
                   onChange={(e) => patch(l.key, { manufacturer: e.target.value })} />
               </label>
             </div>
-            <BnafarLotFields value={l.bnafar} required={required} vmpCode={item?.vmp_code} vector={!!item?.vector_product_id} externalName
+            <BnafarLotFields value={l.bnafar} required={required} vmpCode={item?.vmp_code} vector={!!item?.vector_product_id} ampp={!item?.supply_catalog_item_id} externalName
               disabled={busy} label={(base) => named(base, l)} onChange={(bnafar) => patch(l.key, { bnafar })} />
             {!item?.vector_product_id && (
               <label style={checkLabel}>

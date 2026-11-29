@@ -232,6 +232,15 @@ describe("Pendências do envio à BNAFAR (27b)", () => {
     expect(n.onGoToAdjustments).toHaveBeenCalled();
   });
 
+  it("item_key de insumo (supply:): nunca a frase do VMP; o rótulo neutro da pendência (Q20)", async () => {
+    mocked(api.listBnafarPendencies).mockResolvedValue(page([ item({ code: "product_without_code", item_key: "supply:sc1", fields: [ "vmp_code" ] }) ]));
+    renderWithProviders(<BnafarPending {...nav()} />);
+    const sec = await screen.findByRole("region", { name: bnafarErrorText("product_without_code") });
+    expect(within(sec).queryByText(/o VMP vem do catálogo de medicamentos/)).toBeNull();
+    expect(within(sec).queryByRole("button", { name: "Abrir Produtos e parâmetros" })).toBeNull();
+    expect(within(sec).getAllByText(bnafarErrorText("product_without_code")).length).toBeGreaterThan(0);
+  });
+
   it("código desconhecido aparece cru, em seção própria", async () => {
     mocked(api.listBnafarPendencies).mockResolvedValue(page([ item({ code: "novo_codigo", fields: [ "xyz" ] }) ]));
     renderWithProviders(<BnafarPending {...nav()} />);

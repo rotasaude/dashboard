@@ -1,6 +1,7 @@
 // src/lib/pharmacy.test.ts
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
+import { EMPTY_LOT_BNAFAR } from "./bnafar";
 import {
   CONTROLLED_PHARMACIST_ONLY, COUNCILS, EMPTY_DISPENSE, FREE_TEXT_PHARMACIST_ONLY, ITEM_COMPLETED, NO_PATIENT_RECORD, NOTHING_TO_DISPENSE,
   NOTIFICATION_LISTS, NOMINAL_QUERY, PHARMACY_ALERTS_REFRESH_MS, PHARMACY_DISABLED, PHARMACY_NO_ROLE, PRESCRIPTION_CHANGED, RETENTION_REQUIRED,
@@ -12,6 +13,7 @@ import {
   isVectorLocation, itemKey, locationKindLabel
 } from "./pharmacy";
 import { VC_LOCATION, VECTOR_ITEM } from "../test/vectorControlFixtures";
+import { LANCET, STRIP } from "../test/suppliesFixtures";
 import { AMOXI, CENTRAL, CLONA, TODAY27, UBS_FARM, dispensation, lotBalance, position, prescription, rxItem, stockLot, transfer } from "../test/pharmacyFixtures";
 
 const user = (roles: string[], features: string[] = [ "pharmacy" ], operator = false) => ({ operator, memberships: roles.map((role) => ({ role })), features });
@@ -628,5 +630,33 @@ describe("27b: rótulos, recusas do lote e do envio à BNAFAR", () => {
       { path: "items[0].unit_price_cents", text: "informe o valor unitário — obrigatório para o envio à BNAFAR" }
     ]);
     expect(problemItemIndex("items[3].ampp_code")).toBe(3);
+  });
+});
+
+describe("módulo 27 insumos: o insumo no estoque (Task 4)", () => {
+  it("itemKey: sup:<supply_catalog_item_id> antes dos outros ramos sem catalog_item_id; os de antes não mudam", () => {
+    expect(itemKey(STRIP)).toBe("sup:sc1");
+    expect(itemKey(LANCET)).toBe("sup:sc2");
+    expect(itemKey(AMOXI)).toBe("ci1");
+    expect(itemKey(VECTOR_ITEM)).toBe("vec:pr1");
+    expect(itemKey({ ...AMOXI, catalog_item_id: null, immunobiological_code: "86" })).toBe("imm:86");
+  });
+  it("receiptItems: a tira por embalagem manda supply_catalog_item_id e package, sem catalog_item_id nem ampp_code", () => {
+    const line: ReceiptLine = { ...newReceiptLine("k"), item: STRIP, lotNumber: " TR2611 ", expiresOn: "2027-06-30", byPackage: true, unitsPerPackage: "50", packages: "4" };
+    const [ row ] = receiptItems([ line ]);
+    expect(row).toEqual({ supply_catalog_item_id: "sc1", lot_number: "TR2611", expires_on: "2027-06-30", quantity: "200", package: { units_per_package: 50, packages: 4 } });
+    expect("catalog_item_id" in row).toBe(false);
+    expect("ampp_code" in row).toBe(false);
+  });
+  it("receiptItems: a tira na quantidade direta, com fabricante e os campos BNAFAR, nunca o AMPP (A12c)", () => {
+    const line: ReceiptLine = { ...newReceiptLine("k"), item: STRIP, lotNumber: "TR1", expiresOn: "2027-06-30", manufacturer: " Roche ", quantity: "100",
+      bnafar: { ...EMPTY_LOT_BNAFAR, unitPrice: "0,50", anvisa: "1234567890123", program: "AF", ampp: "AMPP0001" } };
+    expect(receiptItems([ line ])[0]).toEqual({ supply_catalog_item_id: "sc1", lot_number: "TR1", expires_on: "2027-06-30", manufacturer: "Roche", quantity: "100",
+      unit_price_cents: 50, anvisa_registration: "1234567890123", health_program: "AF" });
+  });
+  it("receiptProblems: sem item e com o tipo Insumo, 'escolha o material do catálogo'; o medicamento segue igual", () => {
+    const inv = { kind: "invoice" as const, number: "NF 1", supplier: "Sul" };
+    expect(receiptProblems([ newReceiptLine("k") ], TODAY27, inv, false, [], true).map((p) => p.text)).toEqual([ "escolha o material do catálogo" ]);
+    expect(receiptProblems([ newReceiptLine("k") ], TODAY27, inv).map((p) => p.text)).toEqual([ "escolha o item do catálogo" ]);
   });
 });

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { errorCode, listAdminLocations, listBnafarPendencies, listMyPharmacyLocations, listMyVaccineLocations, listVaccineRooms, type BnafarPendency, type LotBnafarState } from "../lib/api";
-import { LOT_BNAFAR_SAVED, BNAFAR_FIELD_LABEL, BNAFAR_NO_ROLE, BNAFAR_PENDENCIES_KEY, STATIC_QUERY, bnafarError, pendencyLabel } from "../lib/bnafar";
+import { LOT_BNAFAR_SAVED, BNAFAR_FIELD_LABEL, BNAFAR_NO_ROLE, BNAFAR_PENDENCIES_KEY, STATIC_QUERY, bnafarError, bnafarItemDomain, pendencyLabel } from "../lib/bnafar";
 import { DataTable } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
 import { Panel } from "../components/Panel";
@@ -127,8 +127,11 @@ function PendingBody({ admin, onGoToLocations, onGoToColdChain, onGoToVectorProd
         );
       case "product_without_code": {
         const f = p.fields[0];
-        if (f === "catmat_code" || p.item_key.startsWith("vector_control")) return btn("Abrir Produtos e parâmetros", onGoToVectorProducts);
-        return <span style={muted}>{f === "obm_vmp" || p.item_key.startsWith("immunobiological") ? NO_OBM : NO_VMP}</span>;
+        // A6 (Q20): o domínio vem do prefixo do item_key; o insumo e o prefixo desconhecido nunca recebem a frase do VMP.
+        const domain = bnafarItemDomain(p.item_key);
+        if (domain === "vector_control" || (f === "catmat_code" && domain !== "supply")) return btn("Abrir Produtos e parâmetros", onGoToVectorProducts);
+        if (domain === "supply" || (domain === null && f !== "obm_vmp")) return <span style={muted}>{pendencyLabel(p.code)}</span>;
+        return <span style={muted}>{f === "obm_vmp" || domain === "immunobiological" ? NO_OBM : NO_VMP}</span>;
       }
       case "fractional_balance": return btn("Abrir Inventário e ajustes", onGoToAdjustments);
       default: return <span style={muted}>{pendencyLabel(p.code)}</span>;
@@ -157,7 +160,7 @@ function PendingBody({ admin, onGoToLocations, onGoToColdChain, onGoToVectorProd
             <div style={{ padding: 16 }}>
               <LotBnafarForm key={editing.lot_id} lotId={editing.lot_id} lotNumber={lotLabel(editing)} locationId={editing.stock_location_id}
                 state={{ version: editing.lot_version ?? 0, missing: editing.fields }}
-                hasVmp={editing.vmp_code != null} vmpCode={editing.vmp_code ?? null} vaccine={editing.item_key.startsWith("immunobiological")}
+                hasVmp={editing.vmp_code != null} vmpCode={editing.vmp_code ?? null} vaccine={bnafarItemDomain(editing.item_key) === "immunobiological"}
                 onSaved={() => { void afterSave(editing); }}
                 onCancel={() => setEditing(null)}
                 reload={async () => (await reloadLot(editing)) ?? { version: editing.lot_version ?? 0, missing: [] }} />

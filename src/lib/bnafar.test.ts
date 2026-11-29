@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type BnafarDomains, type LotBalance } from "./api";
 import {
   BNAFAR_NOT_USABLE, BNAFAR_NO_ROLE, EMPTY_LOT_BNAFAR, KIND_DOMAIN, alertLines, anvisaProblem, bnafarError, bnafarFieldsFor, bnafarProblems,
-  bnafarRoles, canResend, canUseBnafar, catmatProblem, cnesProblem, cnpjProblem, docOf, environmentLabel,
+  bnafarItemDomain, bnafarRoles, canResend, canUseBnafar, catmatProblem, cnesProblem, cnpjProblem, docOf, environmentLabel,
   exitTypeLabel, externalExitBody, externalExitProblems, fmtCents, internationalNameProblem, isStale, lotBnafarBody, lotBnafarProblems,
   missingFields, parseUnitPrice, recordStatusLabel, recordStatusTone, subjectLabel, submissionStatusLabel, submissionStatusTone, type BnafarField
 } from "./bnafar";
@@ -284,5 +284,17 @@ describe("recusas", () => {
     expect(isStale(api(409, { error: "external_exit_changed" }), "lot_bnafar_changed")).toBe(false);
     expect(isStale(api(422, { error: "lot_bnafar_changed" }), "lot_bnafar_changed")).toBe(false);
     expect(isStale(new Error("x"), "lot_bnafar_changed")).toBe(false);
+  });
+});
+
+describe("bnafarItemDomain (A6, Q20)", () => {
+  it("o prefixo do item_key dá o domínio; prefixo desconhecido ou vazio dá null", () => {
+    expect(bnafarItemDomain("medication:ci1")).toBe("medication");
+    expect(bnafarItemDomain("supply:sc1")).toBe("supply");
+    expect(bnafarItemDomain("vector_control:p1")).toBe("vector_control");
+    expect(bnafarItemDomain("immunobiological:v1")).toBe("immunobiological");
+    expect(bnafarItemDomain("novo:x")).toBeNull();
+    expect(bnafarItemDomain("")).toBeNull();
+    expect(bnafarItemDomain("supplyX:1")).toBeNull();
   });
 });

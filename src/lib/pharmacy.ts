@@ -188,10 +188,11 @@ export function normalizeShortCode(raw: string): string | null {
   return SHORT_CODE.test(code) ? code : null;
 }
 
-// Chave do item no estoque: o do catálogo de medicamentos, o produto de campo do 35a (`vec:<vector_product_id>`) ou o imunobiológico
-// (os dois sem `catalog_item_id`).
+// Chave do item no estoque: o do catálogo de medicamentos, o material do módulo 27 (`sup:<supply_catalog_item_id>`), o produto de campo do
+// 35a (`vec:<vector_product_id>`) ou o imunobiológico (os três sem `catalog_item_id`).
 export const itemKey = (item: StockItem): string =>
-  item.catalog_item_id ?? (item.vector_product_id ? `vec:${item.vector_product_id}` : `imm:${item.immunobiological_code ?? ""}`);
+  item.catalog_item_id ?? (item.supply_catalog_item_id ? `sup:${item.supply_catalog_item_id}`
+    : item.vector_product_id ? `vec:${item.vector_product_id}` : `imm:${item.immunobiological_code ?? ""}`);
 
 // ─── Lotes ──────────────────────────────────────────────────────────────────
 const byExpiry = (a: LotBalance, b: LotBalance) =>
@@ -353,8 +354,8 @@ export function lineQuantity(l: ReceiptLine): string | null {
   return total * 100 > MAX_CENTS ? null : String(total);
 }
 
-function receiptLineProblem(l: ReceiptLine, today: string, vector: boolean): string | null {
-  if (!l.item) return vector ? "escolha o produto de controle vetorial" : "escolha o item do catálogo";
+function receiptLineProblem(l: ReceiptLine, today: string, vector: boolean, supply: boolean): string | null {
+  if (!l.item) return vector ? "escolha o produto de controle vetorial" : supply ? "escolha o material do catálogo" : "escolha o item do catálogo";
   const lot = l.lotNumber.trim();
   let text: string | null = null;
   if (lot === "") text = "informe o número do lote";
@@ -377,9 +378,10 @@ function bnafarLineProblem(l: ReceiptLine, required: BnafarField[]): string | nu
 
 // Documento só fora da abertura; por linha, a primeira recusa; todas de uma vez.
 // `vector` (35a): a entrada do local vector_control, onde o item é o produto de campo, não o do catálogo.
+// `supply` (módulo 27): a busca em "Insumo"; só muda a frase da linha sem item.
 export function receiptProblems(
   lines: ReceiptLine[], today: string, doc: { kind: "invoice" | "donation" | "opening"; number: string; supplier: string }, vector = false,
-  required: BnafarField[] = []
+  required: BnafarField[] = [], supply = false
 ): Problem[] {
   const out: Problem[] = [];
   if (doc.kind !== "opening") {
@@ -391,7 +393,7 @@ export function receiptProblems(
   }
   if (lines.length === 0) out.push({ path: "items", text: "acrescente ao menos um item" });
   for (const l of lines) {
-    const text = receiptLineProblem(l, today, vector)
+    const text = receiptLineProblem(l, today, vector, supply)
       ?? bnafarLineProblem(l, required);
     if (text) out.push({ path: l.key, text });
   }
@@ -410,12 +412,11 @@ export function receiptItems(lines: ReceiptLine[]): ReceiptItemInput[] {
       const quantity = quantityProblem(l.quantity) === null ? toApiQuantity(l.quantity) : "";
       return { vector_product_id: vectorId, lot_number: l.lotNumber.trim(), expires_on: l.expiresOn, ...(manufacturer ? { manufacturer } : {}), quantity, ...bnafarNoAmpp };
     }
-    return {
-      catalog_item_id: l.item?.catalog_item_id ?? "", lot_number: l.lotNumber.trim(), expires_on: l.expiresOn,
-      ...(manufacturer ? { manufacturer } : {}), quantity: lineQuantity(l) ?? "",
-      ...(l.byPackage ? { package: { units_per_package: Number(l.unitsPerPackage), packages: Number(l.packages) } } : {}),
-      ...bnafarNoAmpp, ...(ampp ? { ampp_code: ampp } : {})
-    };
+    const common = { lot_number: l.lotNumber.trim(), expires_on: l.expiresOn, ...(manufacturer ? { manufacturer } : {}), quantity: lineQuantity(l) ?? "",
+      ...(l.byPackage ? { package: { units_per_package: Number(l.unitsPerPackage), packages: Number(l.packages) } } : {}), ...bnafarNoAmpp };
+    // Módulo 27 (Q9; A12c): o material vai por `supply_catalog_item_id`, nunca com `catalog_item_id` nem `ampp_code` (o api recusa os dois).
+    if (l.item?.supply_catalog_item_id) return { supply_catalog_item_id: l.item.supply_catalog_item_id, ...common };
+    return { catalog_item_id: l.item?.catalog_item_id ?? "", ...common, ...(ampp ? { ampp_code: ampp } : {}) };
   });
 }
 

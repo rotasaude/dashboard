@@ -8,6 +8,7 @@ import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { PharmacyExternal } from "./PharmacyExternal";
 import { renderWithProviders } from "../test/campaignFixtures";
+import { supplyUser } from "../test/suppliesFixtures";
 import { AMOXI, CLONA, TODAY27, UBS_FARM, dispensation, phUser, position, prescription } from "../test/pharmacyFixtures";
 
 afterEach(cleanup);
@@ -60,6 +61,15 @@ describe("PharmacyExternal", () => {
     expect(await screen.findByRole("button", { name: "Registrar dispensação" })).not.toBeNull();
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("módulo 27 insumos: com pharmacy_supplies ligado, a busca de medicamento segue sem o segundo argumento", async () => {
+    mocked(api.fetchCurrentSession).mockResolvedValue(supplyUser([ "pharmacist" ]));
+    renderWithProviders(<PharmacyExternal today={TODAY27} delayMs={0} />);
+    await choosePatient(); prescriber();
+    await addItem(AMOXI_NAME, "cápsula");
+    expect(mocked(api.searchPharmacyItems).mock.calls.length).toBeGreaterThan(0);
+    expect(mocked(api.searchPharmacyItems).mock.calls.every((c) => c.length === 1)).toBe(true);
   });
 
   it("auxiliar: controlado recusado antes, sem campo de notificação", async () => {

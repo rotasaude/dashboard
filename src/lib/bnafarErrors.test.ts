@@ -34,12 +34,16 @@ describe("BNAFAR_ERRORS", () => {
     const grouped = new Set(GROUPS.flat().slice(1).filter((c) => !GROUPS.some((g) => g[0] === c)));
     const seen = new Map<string, string>();
     for (const [ code, text ] of Object.entries(BNAFAR_ERRORS)) {
-      expect(text.includes("_"), `${code}: ${text}`).toBe(false);
+      // `tipo_produto` é o nome da coluna da planilha, que a pessoa vê no arquivo (Q12).
+      expect(text.replaceAll("tipo_produto", "").includes("_"), `${code}: ${text}`).toBe(false);
       if (grouped.has(code)) continue;
       expect(seen.get(text), `${code} repete a frase de ${seen.get(text)}`).toBeUndefined();
       seen.set(text, code);
     }
     for (const g of GROUPS) for (const c of g) expect(BNAFAR_ERRORS[c]).toBe(BNAFAR_ERRORS[g[0]]);
+  });
+  it("invalid_product_type cita os quatro tipos, insumo inclusive (Q12, A12a)", () => {
+    expect(BNAFAR_ERRORS.invalid_product_type).toBe("tipo_produto deve ser medicamento, vacina, vetorial ou insumo");
   });
   it("feature_disabled não está na tabela (quem diz é featureDisabledKey) e BNAFAR_DISABLED é a frase do interruptor", () => {
     expect(BNAFAR_ERRORS.feature_disabled).toBeUndefined();
