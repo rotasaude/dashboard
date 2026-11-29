@@ -9,9 +9,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listSupplyEnrollments, type PharmacyLocation } from "../lib/api";
 import { todayInCity } from "../lib/campaigns";
 import { NOMINAL_QUERY, SUPPLY_ENROLLMENTS_KEY } from "../lib/supplies";
-import { suppliesError } from "../lib/suppliesErrors";
+import { SUPPLIES_ERRORS, suppliesError } from "../lib/suppliesErrors";
 import { NO_NAME } from "../lib/territoryRegistry";
-import { secondaryButtonStyle } from "../components/formStyles";
+import { disabledButtonStyle, secondaryButtonStyle } from "../components/formStyles";
 import { alert, muted, okText, panel, row, stack, title } from "./exams/styles";
 import { LocationPick } from "./pharmacy/LocationPick";
 import { PatientHistory } from "./pharmacy/PatientHistory";
@@ -43,6 +43,8 @@ function Body({ location, today, delayMs }: { location: PharmacyLocation; today:
   const [ chosen, setChosen ] = useState<Chosen | null>(null);
   const [ round, setRound ] = useState(0);
   const [ notice, setNotice ] = useState<Notice | null>(null);
+  // Uma entrega em voo: trocar de paciente agora desmontaria a tela antes de "Entrega registrada.".
+  const [ busy, setBusy ] = useState(false);
 
   function choose(choice: PersonChoice) {
     // Pessoa nova ou par validado sem paciente: não há inscrição (ela nasce na consulta ou pelo laudo externo).
@@ -60,19 +62,21 @@ function Body({ location, today, delayMs }: { location: PharmacyLocation; today:
         {chosen ? (
           <div style={row}>
             <span>{`Paciente: ${chosen.name}`}</span>
-            <button type="button" style={secondaryButtonStyle} onClick={restart}>Trocar paciente</button>
+            <button type="button" style={busy ? disabledButtonStyle : secondaryButtonStyle} disabled={busy} onClick={restart}>Trocar paciente</button>
           </div>
         ) : (
           <PersonStart key={round} today={today} source={PHARMACY_PERSON_SOURCE} onChoose={choose} onCancel={restart} />
         )}
         {!chosen && notice && <p role="alert" style={alert}>{notice.text}</p>}
       </section>
-      {chosen && <Enrollments key={chosen.patientId} location={location} patientId={chosen.patientId} today={today} delayMs={delayMs} />}
+      {chosen && <Enrollments key={chosen.patientId} location={location} patientId={chosen.patientId} today={today} delayMs={delayMs} onPending={setBusy} />}
     </div>
   );
 }
 
-function Enrollments({ location, patientId, today, delayMs }: { location: PharmacyLocation; patientId: string; today: string; delayMs?: number }) {
+function Enrollments({ location, patientId, today, delayMs, onPending }: {
+  location: PharmacyLocation; patientId: string; today: string; delayMs?: number; onPending(pending: boolean): void;
+}) {
   const queryClient = useQueryClient();
   const queryKey = [ SUPPLY_ENROLLMENTS_KEY, patientId ];
   const enrollments = useQuery({ queryKey, queryFn: () => listSupplyEnrollments(patientId), ...NOMINAL_QUERY });
@@ -84,10 +88,13 @@ function Enrollments({ location, patientId, today, delayMs }: { location: Pharma
   const reread = () => { void queryClient.invalidateQueries({ queryKey }); };
   const list = enrollments.data ?? [];
   const open = list.find((e) => e.id === delivering) ?? null;
+  // A inscrição aberta sumiu numa releitura (foi encerrada; a lista só traz `active` e `inactive`): o formulário sai com a frase.
+  const gone = delivering !== null && enrollments.isSuccess && !open;
 
   return (
     <div style={stack}>
       {notice && <p role={notice.tone === "ok" ? "status" : "alert"} style={notice.tone === "ok" ? okText : alert}>{notice.text}</p>}
+      {gone && <p role="alert" style={alert}>{SUPPLIES_ERRORS.enrollment_not_active}</p>}
       {enrollments.isPending && <p className="mono" style={muted}>carregando…</p>}
       {enrollments.isError && <p role="alert" style={alert}>{suppliesError(enrollments.error, { read: true })}</p>}
       {enrollments.isSuccess && list.length === 0 && <p style={muted}>{NO_SUPPLY_ENROLLMENT}</p>}
@@ -105,7 +112,7 @@ function Enrollments({ location, patientId, today, delayMs }: { location: Pharma
         <SupplyDispenseForm key={open.id} location={location} enrollment={open} today={today} delayMs={delayMs}
           onDone={() => { setDelivering(null); setNotice({ text: DELIVERED_TEXT, tone: "ok" }); reread(); }}
           onStale={(text) => { setDelivering(null); setNotice({ text, tone: "alert" }); reread(); }}
-          onCancel={() => setDelivering(null)} />
+          onCancel={() => setDelivering(null)} onPending={onPending} />
       )}
     </div>
   );

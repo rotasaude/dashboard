@@ -6,9 +6,10 @@
 // Antes de enviar, `withdrawalProblems` (lista `role="alert"`, nada sai). As recusas do api casam pelo `error`, nunca pelo status (B5):
 // cada uma no campo do `path` (`items[i]` é o índice no CORPO ENVIADO), o resto na lista; `quota_exceeded` relê as inscrições (o saldo novo
 // abre a exceção), `insufficient_balance`/`lot_expired` releem os lotes, inscrição inativa ou vencida fecha o formulário (`onStale`). O 429
-// do código é a frase do teto no campo do código (Q24/Q36). Nenhum reenvio sozinho.
+// do código é a frase do teto no campo do código (Q24/Q36). Nenhum reenvio sozinho. O envio não passa pelo useMutation: o corpo não fica no
+// cache de mutações (fix round 1).
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listLocationPharmacists, listPositions, recordSupplyDispensation, type Dispensation, type PharmacyLocation, type PharmacySupplyEnrollment,
   type StockItem, type SupplyDispensationInput
@@ -37,9 +38,11 @@ let lineSeq = 0;
 const newLine = (): WithdrawalLine => ({ key: `l${++lineSeq}`, item: null, lotId: "", quantity: "" });
 const NO_COLLECTOR: Collector = { on: false, name: "", document: "" };
 
-export function SupplyDispenseForm({ location, enrollment, today, delayMs, onDone, onStale, onCancel }: {
+export function SupplyDispenseForm({ location, enrollment, today, delayMs, onDone, onStale, onCancel, onPending }: {
   location: PharmacyLocation; enrollment: PharmacySupplyEnrollment; today: string; delayMs?: number;
   onDone(d: Dispensation): void; onStale(text: string): void; onCancel(): void;
+  // A entrega em voo (a tela trava a troca de paciente até a resposta).
+  onPending?(pending: boolean): void;
 }) {
   const queryClient = useQueryClient();
   const ids = useId();
@@ -94,13 +97,24 @@ export function SupplyDispenseForm({ location, enrollment, today, delayMs, onDon
     lines: effectiveLines, balances, enrollment, locationId: location.id, overReason: reason, asAssistant, pharmacistId, code, collector
   };
 
-  const send = useMutation({
-    gcTime: 0,
-    mutationFn: (body: SupplyDispensationInput) => recordSupplyDispensation(body),
-    onSuccess: (saved) => { void queryClient.invalidateQueries({ queryKey: [ PH_POSITIONS_KEY ] }); onDone(saved); },
-    onError: (err) => fail(err),
-    onSettled: () => { inFlight.current = false; }
-  });
+  // Chamada direta, sem useMutation (molde do SensitiveAction): o corpo (código do farmacêutico, documento de quem retira, justificativa)
+  // não fica no cache de mutações depois da resposta. Só vive na pilha desta chamada.
+  const [ pending, setPending ] = useState(false);
+  async function send(body: SupplyDispensationInput) {
+    inFlight.current = true;
+    setPending(true);
+    onPending?.(true);
+    let saved: Dispensation | null = null;
+    let error: unknown = null;
+    try { saved = await recordSupplyDispensation(body); } catch (err) { error = err; }
+    inFlight.current = false;
+    setPending(false);
+    onPending?.(false);
+    if (saved) {
+      void queryClient.invalidateQueries({ queryKey: [ PH_POSITIONS_KEY ] });
+      onDone(saved);
+    } else fail(error);
+  }
 
   function fail(err: unknown) {
     const found = suppliesRefusals(err, { override: true });
@@ -137,17 +151,16 @@ export function SupplyDispenseForm({ location, enrollment, today, delayMs, onDon
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (inFlight.current || send.isPending) return;
+    if (inFlight.current) return;
     const found = withdrawalProblems(draft);
     if (found.length > 0) { setRefused(NONE); setProblems(found.map((f, n) => ({ key: `${n}-${f.path}`, text: f.text }))); return; }
     const body = withdrawalBody(draft);
     sent.current = effectiveLines.filter((l) => l.quantity.trim() !== "" && l.item?.supply_catalog_item_id).map((l) => l.key);
-    inFlight.current = true;
     // Congela o lote enviado (a releitura não troca de lote por baixo da pessoa) e limpa o código: ele vale uma vez.
     setLines(effectiveLines);
     setCode("");
     touch();
-    send.mutate(body);
+    void send(body);
   }
 
   // A frase presa ao campo: o id vai no `aria-describedby` dele.
@@ -156,7 +169,7 @@ export function SupplyDispenseForm({ location, enrollment, today, delayMs, onDon
   const slotText = (slot: string): ReactNode => refused.fields[slot]
     ? <small id={slotId(slot)} role="alert" style={alert}>{refused.fields[slot].join(" ")}</small> : null;
 
-  const busy = send.isPending;
+  const busy = pending;
   return (
     <form aria-label="Registrar entrega de insumos" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 720 }} onSubmit={submit} noValidate>
       <h3 style={title}>{`Entregar em ${location.name}`}</h3>

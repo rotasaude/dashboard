@@ -31,6 +31,16 @@ const supplyPosition = (item: StockItem, lotId: string, lotNumber: string) => po
 });
 const refusal = (status: number, error: string, path?: string, extra: Record<string, unknown> = {}) =>
   new ApiError(status, { error, ...(path ? { path, problems: [ { path, error } ] } : {}), ...extra }, String(status));
+// A exceção recusada sai SOZINHA, sem `problems` (dispense_supplies.rb code_invalid / override_requires_pharmacist; base_controller.rb render_failure).
+const overrideRefusal = (status: number, error: string, path: string) => new ApiError(status, { error, path }, String(status));
+function deferred<V>() {
+  let resolve!: (v: V) => void;
+  const promise = new Promise<V>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+// Nada do corpo enviado no cache de mutações (código, documento, justificativa).
+const mutationState = (client: { getMutationCache(): { getAll(): { state: unknown }[] } }) =>
+  JSON.stringify(client.getMutationCache().getAll().map((m) => m.state));
 
 function setup(o: { roles?: string[]; enrollments?: PharmacySupplyEnrollment[] } = {}) {
   const roles = o.roles ?? [ "pharmacy_assistant" ];
@@ -123,11 +133,21 @@ describe("SupplyWithdrawal", () => {
     await addLine(T, "tira", "30", "lt9");
     expect(screen.queryByText("Acima da cota")).toBeNull();
     const positionsBefore = mocked(api.listPositions).mock.calls.length;
-    deliver();
+    const held = deferred<ReturnType<typeof supplyDispensation>>();
+    mocked(api.recordSupplyDispensation).mockReturnValueOnce(held.promise);
+    // O segundo envio vai pelo submit do formulário (o botão desabilitado não o barraria): só a trava do voo segura.
+    fireEvent.click(screen.getByRole("button", { name: "Registrar entrega" }));
+    fireEvent.submit(screen.getByRole("form", { name: "Registrar entrega de insumos" }));
     await waitFor(() => expect(mocked(api.recordSupplyDispensation)).toHaveBeenCalledTimes(1));
+    expect(alerts()).toEqual([]);
+    // Em voo, a troca de paciente fica travada.
+    expect((screen.getByRole("button", { name: "Trocar paciente" }) as HTMLButtonElement).disabled).toBe(true);
+    held.resolve(supplyDispensation());
     expect(mocked(api.recordSupplyDispensation).mock.calls[0][0]).toEqual({
       location_id: "l2", enrollment_id: "se1", items: [ { supply_catalog_item_id: "sc1", lot_id: "lt9", quantity: "30" } ] });
     expect(await screen.findByText(DELIVERED)).not.toBeNull();
+    expect(mocked(api.recordSupplyDispensation)).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: "Trocar paciente" }) as HTMLButtonElement).disabled).toBe(false);
     await waitFor(() => expect(mocked(api.listSupplyEnrollments)).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("form", { name: "Registrar entrega de insumos" })).toBeNull();
     // As posições ficam velhas depois da saída: a próxima abertura relê.
@@ -139,7 +159,7 @@ describe("SupplyWithdrawal", () => {
 
   it("exceção do auxiliar: farmacêutico e código, um pedido, código limpo, recusa no campo", async () => {
     const { client } = setup();
-    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(refusal(422, "override_code_invalid", "override.code"));
+    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(overrideRefusal(422, "override_code_invalid", "override.code"));
     await openDelivery();
     await addLine(T, "tira", "50", "lt9");
     expect(await screen.findByText("Acima da cota")).not.toBeNull();
@@ -168,8 +188,10 @@ describe("SupplyWithdrawal", () => {
     // 422 não é sessão vencida: nada de `auth.reload` (que relê a sessão).
     expect(mocked(api.fetchCurrentSession)).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("form", { name: "Registrar entrega de insumos" })).not.toBeNull();
-    // "código nunca no cache" vale também aqui.
+    // "código nunca no cache" vale também aqui: nem nas chaves de leitura, nem no cache de mutações depois da recusa.
     expect(JSON.stringify(client.getQueryCache().getAll().map((q) => q.queryKey))).not.toContain("123456");
+    expect(mutationState(client)).not.toContain("123456");
+    expect(mutationState(client)).not.toContain("ajuste de insulina");
   });
 
   it("teto de tentativas do código (429): a frase no campo do código, sem reenvio", async () => {
@@ -189,7 +211,7 @@ describe("SupplyWithdrawal", () => {
 
   it("sem farmacêutico (403 override_requires_pharmacist): a frase no select", async () => {
     setup();
-    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(refusal(403, "override_requires_pharmacist", "override.pharmacist_user_id"));
+    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(overrideRefusal(403, "override_requires_pharmacist", "override.pharmacist_user_id"));
     await openDelivery();
     await addLine(T, "tira", "50", "lt9");
     text("Justificativa", "paciente em ajuste de insulina");
@@ -235,6 +257,60 @@ describe("SupplyWithdrawal", () => {
     expect(screen.getByText(/restam 20 de 90/)).not.toBeNull();
     expect((screen.getByLabelText(`Quantidade — ${T} (unidade)`) as HTMLInputElement).value).toBe("30");
     expect(mocked(api.recordSupplyDispensation)).toHaveBeenCalledTimes(1);
+    // A exceção que abriu segue até o reenvio: o corpo leva `override`.
+    text("Justificativa", "paciente em ajuste de insulina");
+    await screen.findByRole("option", { name: "Ana Farmacêutica" });
+    text("Farmacêutico que libera", "u-ph1");
+    text("Código do autenticador do farmacêutico", "123456");
+    deliver();
+    await waitFor(() => expect(mocked(api.recordSupplyDispensation)).toHaveBeenCalledTimes(2));
+    expect(mocked(api.recordSupplyDispensation).mock.calls[1][0]).toEqual({
+      location_id: "l2", enrollment_id: "se1", items: [ { supply_catalog_item_id: "sc1", lot_id: "lt9", quantity: "30" } ],
+      override: { reason: "paciente em ajuste de insulina", pharmacist_user_id: "u-ph1", code: "123456" } });
+    expect(await screen.findByText(DELIVERED)).not.toBeNull();
+  });
+
+  it("corrida de saldo com a releitura recusada (429): a frase da leitura e o formulário segue usável", async () => {
+    setup();
+    mocked(api.listSupplyEnrollments).mockResolvedValueOnce([ pharmacyEnrollment() ])
+      .mockRejectedValueOnce(new ApiError(429, { error: "too_many_requests" }, "429"))
+      .mockResolvedValue([ pharmacyEnrollment() ]);
+    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(refusal(422, "quota_exceeded", "items[0].quantity"));
+    await openDelivery();
+    await addLine(T, "tira", "30", "lt9");
+    deliver();
+    expect(await screen.findByText(READ_RATE_LIMITED)).not.toBeNull();
+    expect(fieldMessage(`Quantidade — ${T} (unidade)`)).toBe(SUPPLIES_ERRORS.quota_exceeded);
+    expect(mocked(api.listSupplyEnrollments)).toHaveBeenCalledTimes(2);
+    // Não trava: o formulário segue aberto e o envio volta a sair no clique da pessoa.
+    const send = screen.getByRole("button", { name: "Registrar entrega" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    deliver();
+    await waitFor(() => expect(mocked(api.recordSupplyDispensation)).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(DELIVERED)).not.toBeNull();
+    await waitFor(() => expect(mocked(api.listSupplyEnrollments)).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText(READ_RATE_LIMITED)).toBeNull();
+  });
+
+  it("a inscrição aberta some na releitura: o formulário sai com a frase", async () => {
+    setup();
+    mocked(api.listSupplyEnrollments).mockResolvedValueOnce([ pharmacyEnrollment() ]).mockResolvedValue([]);
+    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(refusal(422, "quota_exceeded", "items[0].quantity"));
+    await openDelivery();
+    await addLine(T, "tira", "30", "lt9");
+    deliver();
+    expect(await screen.findByText(SUPPLIES_ERRORS.enrollment_not_active)).not.toBeNull();
+    expect(screen.queryByRole("form", { name: "Registrar entrega de insumos" })).toBeNull();
+    expect(mocked(api.listSupplyEnrollments)).toHaveBeenCalledTimes(2);
+  });
+
+  it("pessoa sem paciente: a frase, sem leitura de inscrições", async () => {
+    mocked(api.lookupPharmacyPerson).mockResolvedValue({ patient_id: null, citizen_id: "c1", display_name: "Joana Lima", registration_id: null, has_cpf: true, cns_masked: null });
+    setup();
+    await choosePatient();
+    expect(await screen.findByText(NO_ENROLLMENT)).not.toBeNull();
+    expect(mocked(api.listSupplyEnrollments)).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Entregar" })).toBeNull();
   });
 
   it("terceiro: os dois ou nenhum", async () => {
@@ -324,6 +400,7 @@ describe("SupplyWithdrawal", () => {
 
   it("código nunca no cache", async () => {
     const { client } = setup();
+    mocked(api.recordSupplyDispensation).mockRejectedValueOnce(overrideRefusal(422, "override_code_invalid", "override.code"));
     await openDelivery();
     await addLine(T, "tira", "50", "lt9");
     text("Justificativa", "paciente em ajuste de insulina");
@@ -334,9 +411,17 @@ describe("SupplyWithdrawal", () => {
     text("Nome de quem retira", "Maria Lima");
     text("Documento de quem retira", "RG-445566");
     deliver();
+    // Depois da recusa, o formulário segue montado: nada do corpo no cache de mutações.
+    await waitFor(() => expect(fieldMessage("Código do autenticador do farmacêutico")).toBe(SUPPLIES_ERRORS.override_code_invalid));
+    for (const secret of [ "987654", "RG-445566", "ajuste de insulina" ]) expect(mutationState(client)).not.toContain(secret);
+    text("Código do autenticador do farmacêutico", "246810");
+    deliver();
     expect(await screen.findByText(DELIVERED)).not.toBeNull();
+    expect(mocked(api.recordSupplyDispensation)).toHaveBeenCalledTimes(2);
+    for (const secret of [ "987654", "246810", "RG-445566", "ajuste de insulina" ]) expect(mutationState(client)).not.toContain(secret);
     const keys = JSON.stringify(client.getQueryCache().getAll().map((q) => q.queryKey));
     expect(keys).not.toContain("987654");
+    expect(keys).not.toContain("246810");
     expect(keys).not.toContain("RG-445566");
     expect(keys).not.toContain("Maria Lima");
     expect(keys).not.toContain("123.456.789-09");
