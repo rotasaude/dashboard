@@ -4,7 +4,7 @@
 // `ItemSearch kind="supply"` não filtra por grupo, então a tela só aceita na escolha o que é tira (A17). Criar e editar passam pelo step-up;
 // a edição manda o `expected_version` e só as chaves que mudaram (o api só muda as enviadas). 409 `device_model_changed`: a frase, UMA releitura,
 // o formulário e o digitado ficam, e quem salva de novo manda a versão relida. A escrita chama o api direto (sem `useMutation`).
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createDeviceModel, errorCode, listAdminDeviceModels, updateDeviceModel } from "../../lib/api";
 import type { DeviceKind, DeviceModel, DeviceModelInput } from "../../lib/api";
@@ -37,12 +37,27 @@ export function DeviceModelsPanel({ onGoToSecurity }: { onGoToSecurity?(): void 
   const [ editor, setEditor ] = useState<Editor>(null);
   const [ notice, setNotice ] = useState<string | null>(null);
   const [ stale, setStale ] = useState<string | null>(null);
+  // O formulário aberto com edição trava a abertura de outro (nada se perde sem querer).
+  const [ dirty, setDirty ] = useState(false);
   const open = (next: Editor) => { setNotice(null); setStale(null); setEditor(next); };
   const reread = () => { void queryClient.invalidateQueries({ queryKey: [ DEVICE_MODELS_KEY ] }); };
+  // A base do formulário é o modelo como foi aberto (e a versão dele vai no PATCH). Base nova com o formulário intocado: ressemeia calado.
+  const live = editor && editor !== "new" ? models.data?.find((m) => m.id === editor.id) : undefined;
+  useEffect(() => {
+    if (editor && editor !== "new" && live && live.version !== editor.version && !dirty) setEditor(live);
+  }, [ live, dirty ]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // 409: uma releitura da lista; o formulário é refeito do modelo relido e as edições caem.
+  async function conflict(id: string, phrase: string) {
+    setStale(phrase);
+    try {
+      const list = await queryClient.fetchQuery({ queryKey: [ DEVICE_MODELS_KEY, "admin" ], queryFn: listAdminDeviceModels, staleTime: 0 });
+      setEditor(list.find((m) => m.id === id) ?? null);
+    } catch { /* a releitura falhou: a frase fica e o formulário segue */ }
+  }
 
   return (
     <div style={stack}>
-      <Panel title="Modelos de aparelho" right={<button type="button" style={secondaryButtonStyle} onClick={() => open("new")}>Novo modelo</button>}>
+      <Panel title="Modelos de aparelho" right={<button type="button" style={secondaryButtonStyle} disabled={dirty} onClick={() => open("new")}>Novo modelo</button>}>
         <div style={stack}>
           {notice && <p role="status" style={statusStyle}>{notice}</p>}
           {stale && <p role="alert" style={alert}>{stale}</p>}
@@ -56,7 +71,7 @@ export function DeviceModelsPanel({ onGoToSecurity }: { onGoToSecurity?(): void 
                 { label: "Fornecedor", w: "1.2fr", render: (m) => m.supplier ?? "—" },
                 { label: "Tira compatível", w: "1.6fr", render: (m) => m.compatible_item?.name ?? "—" },
                 { label: "Situação", w: "90px", render: (m) => <Tag tone={m.active ? "ok" : "neutral"}>{m.active ? "ativo" : "inativo"}</Tag> },
-                { label: "Ação", w: "90px", card: "actions" as const, render: (m) => <button type="button" style={secondaryButtonStyle} onClick={() => open(m)}>Editar</button> }
+                { label: "Ação", w: "90px", card: "actions" as const, render: (m) => <button type="button" style={secondaryButtonStyle} disabled={dirty && editor !== m} onClick={() => open(m)}>Editar</button> }
               ]}
               rows={models.data} rowKey={(m) => m.id} empty="nenhum modelo de aparelho cadastrado"
             />
@@ -64,9 +79,8 @@ export function DeviceModelsPanel({ onGoToSecurity }: { onGoToSecurity?(): void 
         </div>
       </Panel>
       {editor && (
-        <ModelForm key={editor === "new" ? "new" : editor.id} model={editor === "new" ? null : editor}
-          versionOf={(id) => models.data?.find((m) => m.id === id)?.version}
-          onChanged={(message) => { setStale(message); reread(); }}
+        <ModelForm key={editor === "new" ? "new" : `${editor.id}:${editor.version}`} model={editor === "new" ? null : editor}
+          onConflict={(id, phrase) => conflict(id, phrase)} onEdit={() => setStale(null)} onDirty={setDirty}
           onSaved={() => { setEditor(null); setStale(null); setNotice("Modelo salvo."); reread(); }}
           onCancel={() => setEditor(null)} onGoToSecurity={onGoToSecurity} />
       )}
@@ -74,8 +88,9 @@ export function DeviceModelsPanel({ onGoToSecurity }: { onGoToSecurity?(): void 
   );
 }
 
-function ModelForm({ model, versionOf, onChanged, onSaved, onCancel, onGoToSecurity }: {
-  model: DeviceModel | null; versionOf(id: string): number | undefined; onChanged(message: string): void; onSaved(): void; onCancel(): void; onGoToSecurity?(): void;
+function ModelForm({ model, onConflict, onEdit, onDirty, onSaved, onCancel, onGoToSecurity }: {
+  model: DeviceModel | null; onConflict(id: string, phrase: string): Promise<void>; onEdit(): void; onDirty(dirty: boolean): void; onSaved(): void; onCancel(): void;
+  onGoToSecurity?(): void;
 }) {
   const [ name, setName ] = useState(model?.name ?? "");
   const [ kind, setKind ] = useState<string>(model?.kind ?? "glucometer");
@@ -89,7 +104,7 @@ function ModelForm({ model, versionOf, onChanged, onSaved, onCancel, onGoToSecur
   const [ confirming, setConfirming ] = useState(false);
   // Uma escrita por vez (duplo clique não manda um segundo pedido).
   const inFlight = useRef(false);
-  const touch = <T,>(set: (v: T) => void) => (v: T) => { setError(null); set(v); };
+  const touch = <T,>(set: (v: T) => void) => (v: T) => { setError(null); onEdit(); set(v); };
 
   const supplierValue = supplier.trim() === "" ? null : supplier.trim();
   const stripId = strip?.id ?? null;
@@ -105,9 +120,14 @@ function ModelForm({ model, versionOf, onChanged, onSaved, onCancel, onGoToSecur
     return out;
   }
 
+  const dirty = model
+    ? Object.keys(changes(model)).length > 0
+    : name.trim() !== "" || supplierValue !== null || stripId !== null || kind !== "glucometer" || !active;
+  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [ dirty ]);  // eslint-disable-line react-hooks/exhaustive-deps
+
   function pickStrip(item: { group?: string | null; supply_catalog_item_id?: string | null; name: string }) {
     if (item.group !== STRIP_GROUP || !item.supply_catalog_item_id) { setStripError(PICK_STRIP); return; }
-    setStripError(null); setError(null); setStrip({ id: item.supply_catalog_item_id, name: item.name });
+    onEdit(); setStripError(null); setError(null); setStrip({ id: item.supply_catalog_item_id, name: item.name });
   }
 
   function review() {
@@ -121,14 +141,13 @@ function ModelForm({ model, versionOf, onChanged, onSaved, onCancel, onGoToSecur
   }
 
   async function save() {
-    
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      if (model) await updateDeviceModel(model.id, changes(model), versionOf(model.id) ?? model.version);
+      if (model) await updateDeviceModel(model.id, changes(model), model.version);
       else await createDeviceModel(created());
     } catch (err) {
-      if (errorCode(err) === "device_model_changed") { setConfirming(false); onChanged(suppliesError(err)); }
+      if (errorCode(err) === "device_model_changed") { setConfirming(false); void onConflict(model?.id ?? "", suppliesError(err)); }
       throw err;
     } finally {
       inFlight.current = false;
@@ -166,7 +185,7 @@ function ModelForm({ model, versionOf, onChanged, onSaved, onCancel, onGoToSecur
           {strip && (
             <div style={row}>
               <span style={hintStyle}>{`tira compatível: ${strip.name}`}</span>
-              <button type="button" style={secondaryButtonStyle} onClick={() => { setStripError(null); setError(null); setStrip(null); }}>Limpar tira</button>
+              <button type="button" style={secondaryButtonStyle} onClick={() => { onEdit(); setStripError(null); setError(null); setStrip(null); }}>Limpar tira</button>
             </div>
           )}
           <label style={checkLabel}>

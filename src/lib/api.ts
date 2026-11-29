@@ -9152,7 +9152,7 @@ export interface DeviceLoanPage { items: DeviceLoan[]; next_before: string | nul
 // Q8 (api Task 8): por programa; a ordem da lista é a ordem de aplicação (a primeira que casa vale). O GET traz `id` e `position`
 // (a partir de 1); o PUT os aceita e ignora (N12).
 export interface SupplyQuotaRule {
-  id?: string; position?: number; group: SupplyGroup; profile_match: Record<string, string[]>;
+  id?: string; position?: number; group: SupplyGroup; profile_match: Record<string, (string | number)[]>;
   kind: "fixed" | "per_prescription"; quantity: number | null; factor_field: "measurements_per_day" | "applications_per_day" | null;
   period_days: number; cap: number | null;
 }

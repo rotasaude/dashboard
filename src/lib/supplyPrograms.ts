@@ -190,11 +190,19 @@ export const STOMA_TYPES: StomaType[] = [ "colostomy", "ileostomy", "urostomy", 
 const MATCH_KEYS: Record<SupplyProgram, string[]> = { diabetes: [ "insulin_type", "applications_per_day", "measurements_per_day" ], ostomy: [ "stoma_type" ] };
 export const PROFILE_MATCH_TEXT = "confira para quem a regra vale: só tipos da lista do programa";
 
-function matchValueOk(key: string, value: string): boolean {
-  if (key === "insulin_type") return (INSULIN_TYPES as string[]).includes(value);
-  if (key === "stoma_type") return (STOMA_TYPES as string[]).includes(value);
-  return inRange(value, 0, 10);
+// As medições e aplicações por dia são inteiros 0–10 (profile.rb `valid?`: `Integer`), nunca texto.
+function matchValueOk(key: string, value: string | number): boolean {
+  if (key === "insulin_type") return typeof value === "string" && (INSULIN_TYPES as string[]).includes(value);
+  if (key === "stoma_type") return typeof value === "string" && (STOMA_TYPES as string[]).includes(value);
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10;
 }
+
+// As frases da regra, que a recusa tardia do api também usa (a tela as importa, não as redigita).
+export const RULE_GROUP_TEXT = "escolha um grupo do programa";
+export const RULE_PERIOD_TEXT = "o período é de 1 a 365 dias";
+export const RULE_QUANTITY_TEXT = "a quantidade é um número inteiro de 1 a 9999";
+export const RULE_FACTOR_TEXT = "escolha o fator da prescrição";
+export const RULE_CAP_TEXT = "o teto é um número inteiro de 1 a 9999";
 
 // Lista vazia vale como "todos" (o `rulesBody` a tira do corpo).
 const matchProblem = (r: RuleDraft, program: SupplyProgram): boolean =>
@@ -202,7 +210,7 @@ const matchProblem = (r: RuleDraft, program: SupplyProgram): boolean =>
 
 export type RuleDraft = {
   key: string; group: SupplyGroup | ""; kind: "fixed" | "per_prescription"; quantity: string; factorField: "" | "measurements_per_day" | "applications_per_day";
-  periodDays: string; cap: string; profileMatch: Record<string, string[]>;
+  periodDays: string; cap: string; profileMatch: Record<string, (string | number)[]>;
 };
 
 export const EMPTY_RULE = (program: SupplyProgram): RuleDraft => ({
@@ -213,17 +221,17 @@ const BLANK = (v: string): boolean => v.trim() === "";
 
 export function ruleProblems(r: RuleDraft, program: SupplyProgram): string[] {
   const out: string[] = [];
-  if (r.group === "" || !PROGRAM_GROUPS[program].includes(r.group)) out.push("escolha um grupo do programa");
-  if (!inRange(r.periodDays, 1, 365)) out.push("o período é de 1 a 365 dias");
+  if (r.group === "" || !PROGRAM_GROUPS[program].includes(r.group)) out.push(RULE_GROUP_TEXT);
+  if (!inRange(r.periodDays, 1, 365)) out.push(RULE_PERIOD_TEXT);
   if (r.kind === "fixed") {
-    if (!inRange(r.quantity, 1, 9999)) out.push("a quantidade é um número inteiro de 1 a 9999");
+    if (!inRange(r.quantity, 1, 9999)) out.push(RULE_QUANTITY_TEXT);
     if (r.factorField !== "" || !BLANK(r.cap)) out.push("a regra de quantidade fixa não tem fator nem teto");
   } else if (program !== "diabetes") {
     out.push("a regra pela prescrição só vale no diabetes");
   } else {
-    if (r.factorField === "") out.push("escolha o fator da prescrição");
+    if (r.factorField === "") out.push(RULE_FACTOR_TEXT);
     if (!BLANK(r.quantity)) out.push("a regra pela prescrição não tem quantidade fixa");
-    if (!BLANK(r.cap) && !inRange(r.cap, 1, 9999)) out.push("o teto é um número inteiro de 1 a 9999");
+    if (!BLANK(r.cap) && !inRange(r.cap, 1, 9999)) out.push(RULE_CAP_TEXT);
   }
   if (matchProblem(r, program)) out.push(PROFILE_MATCH_TEXT);
   return out;

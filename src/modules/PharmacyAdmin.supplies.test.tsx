@@ -2,7 +2,7 @@
 // expected_version e step-up; a recusa `rules[i].campo` vai à linha; o 409 relê uma vez e mantém o digitado. O modelo só aceita tira
 // `glucose_strip`. O código do step-up e o corpo não ficam no cache de mutações nem no storage.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(), stepUpMfa: vi.fn(),
   listAdminLocations: vi.fn(), createAdminLocation: vi.fn(), updateAdminLocation: vi.fn(), addLocationStaff: vi.fn(), removeLocationStaff: vi.fn(),
@@ -241,7 +241,11 @@ describe("PharmacyAdmin: insumos", () => {
       expect(api.putSupplyQuotaRules).not.toHaveBeenCalled();
     });
 
-    it("409: a frase, uma releitura, o digitado fica, e o reenvio usa a versão nova (nada de reenvio automático)", async () => {
+    const PHRASE = SUPPLIES_ERRORS.supply_quota_rules_changed;
+    const reread = (client: { invalidateQueries(f: { queryKey: unknown[] }): Promise<void>; isFetching(): number }) =>
+      act(async () => { await client.invalidateQueries({ queryKey: [ "supplyQuotaRules", "diabetes" ] }); });
+
+    it("409: a tela mostra as regras relidas (as edições caem), a frase fica até a próxima edição, e o reenvio leva a versão nova", async () => {
       mocked(api.putSupplyQuotaRules).mockRejectedValueOnce(refusal(409, "supply_quota_rules_changed"));
       setup();
       const p = await panel("Regras de cota");
@@ -250,17 +254,91 @@ describe("PharmacyAdmin: insumos", () => {
       mocked(api.getSupplyQuotaRules).mockResolvedValue(quotaRules({ version: 4, rules: [ quotaRules().rules[1] ] }));
       fireEvent.click(within(p).getByRole("button", { name: "Salvar regras" }));
       fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
-      expect(await within(p).findByText(SUPPLIES_ERRORS.supply_quota_rules_changed)).not.toBeNull();
-      await waitFor(() => expect(api.getSupplyQuotaRules).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Regra 2" })).toBeNull());
+      expect(within(p).getByText(PHRASE)).not.toBeNull();
+      expect(api.getSupplyQuotaRules).toHaveBeenCalledTimes(2);
       expect(api.putSupplyQuotaRules).toHaveBeenCalledTimes(1);
-      expect((within(rule(2)).getByLabelText("Quantidade") as HTMLInputElement).value).toBe("120");
-      expect(screen.queryByRole("button", { name: "Confirmar" })).toBeNull();
-      // Confere e salva de novo: a versão é a relida.
+      expect((within(rule(1)).getByLabelText("Material") as HTMLSelectElement).value).toBe("lancet");
+      expect((within(rule(1)).getByLabelText("Quantidade") as HTMLInputElement).value).toBe("100");
+      // A frase some na próxima edição; salvar de novo manda as regras relidas com a versão relida.
+      setIn(rule(1), "Quantidade", "110");
+      expect(within(p).queryByText(PHRASE)).toBeNull();
       fireEvent.click(within(p).getByRole("button", { name: "Salvar regras" }));
       fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
       await waitFor(() => expect(api.putSupplyQuotaRules).toHaveBeenCalledTimes(2));
-      expect(mocked(api.putSupplyQuotaRules).mock.calls[1][2]).toBe(4);
+      expect(mocked(api.putSupplyQuotaRules).mock.calls[1]).toEqual([ "diabetes", [
+        { group: "lancet", profile_match: {}, kind: "fixed", quantity: 110, factor_field: null, period_days: 30, cap: null }
+      ], 4 ]);
       expect(api.getSupplyQuotaRules).toHaveBeenCalledTimes(2);
+    });
+
+    it("sem 409: uma leitura nova com o rascunho editado não troca a versão base; o PUT leva a da semeadura", async () => {
+      const { client } = setup();
+      const p = await panel("Regras de cota");
+      await within(p).findByRole("region", { name: "Regra 1" });
+      setIn(rule(2), "Quantidade", "120");
+      mocked(api.getSupplyQuotaRules).mockResolvedValue(quotaRules({ version: 4, rules: [ quotaRules().rules[1] ] }));
+      await reread(client);
+      await waitFor(() => expect(api.getSupplyQuotaRules).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect((within(rule(2)).getByLabelText("Quantidade") as HTMLInputElement).value).toBe("120");
+      fireEvent.click(within(p).getByRole("button", { name: "Salvar regras" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(api.putSupplyQuotaRules).toHaveBeenCalledTimes(1));
+      expect(mocked(api.putSupplyQuotaRules).mock.calls[0][2]).toBe(3);
+      expect((mocked(api.putSupplyQuotaRules).mock.calls[0][1] as unknown[]).length).toBe(2);
+    });
+
+    it("sem 409: a mesma leitura nova com o rascunho intocado ressemeia calado, e o PUT leva a versão nova", async () => {
+      const { client } = setup();
+      const p = await panel("Regras de cota");
+      await within(p).findByRole("region", { name: "Regra 1" });
+      mocked(api.getSupplyQuotaRules).mockResolvedValue(quotaRules({ version: 4, rules: [ quotaRules().rules[1] ] }));
+      await reread(client);
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Regra 2" })).toBeNull());
+      expect(within(p).queryByText(PHRASE)).toBeNull();
+      fireEvent.click(within(p).getByRole("button", { name: "Salvar regras" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(api.putSupplyQuotaRules).toHaveBeenCalledTimes(1));
+      expect(mocked(api.putSupplyQuotaRules).mock.calls[0][2]).toBe(4);
+      expect((mocked(api.putSupplyQuotaRules).mock.calls[0][1] as unknown[]).length).toBe(1);
+    });
+
+    it("com o rascunho editado, a troca Diabetes/Estomia fica parada; 'Desfazer' a libera", async () => {
+      setup();
+      const p = await panel("Regras de cota");
+      await within(p).findByRole("region", { name: "Regra 1" });
+      const tab = () => within(p).getByRole("tab", { name: "Estomia" }) as HTMLButtonElement;
+      expect(tab().disabled).toBe(false);
+      setIn(rule(2), "Quantidade", "120");
+      expect(tab().disabled).toBe(true);
+      fireEvent.click(tab());
+      expect(api.getSupplyQuotaRules).toHaveBeenCalledTimes(1);
+      fireEvent.click(within(p).getByRole("button", { name: "Desfazer" }));
+      expect(tab().disabled).toBe(false);
+    });
+
+    it("recusa tardia do teto (invalid_quantity em rules[i].cap): a frase do teto, não a da quantidade", async () => {
+      mocked(api.putSupplyQuotaRules).mockRejectedValueOnce(refusal(422, "invalid_quantity", "rules[0].cap"));
+      setup();
+      const p = await panel("Regras de cota");
+      await within(p).findByRole("region", { name: "Regra 1" });
+      fireEvent.click(within(p).getByRole("button", { name: "Salvar regras" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(within(rule(1)).getByRole("alert").textContent).toBe("o teto é um número inteiro de 1 a 9999"));
+    });
+
+    it("regra que chega do api com valores inteiros no 'vale para' por dia: salvar não quebra", async () => {
+      mocked(api.getSupplyQuotaRules).mockResolvedValue(quotaRules({
+        rules: [ { group: "lancet", profile_match: { measurements_per_day: [ 0, 10 ] }, kind: "fixed", quantity: 100, factor_field: null, period_days: 30, cap: null } ]
+      }));
+      setup();
+      const p = await panel("Regras de cota");
+      await within(p).findByRole("region", { name: "Regra 1" });
+      fireEvent.click(within(p).getByRole("button", { name: "Salvar regras" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(api.putSupplyQuotaRules).toHaveBeenCalledTimes(1));
+      expect((mocked(api.putSupplyQuotaRules).mock.calls[0][1] as { profile_match: unknown }[])[0].profile_match).toEqual({ measurements_per_day: [ 0, 10 ] });
     });
 
     it("a recusa com path rules[i].campo vai à linha i; a frase do código vem da tabela", async () => {
@@ -382,7 +460,7 @@ describe("PharmacyAdmin: insumos", () => {
       expect(mocked(api.updateDeviceModel).mock.calls[0][1]).not.toHaveProperty("compatible_supply_catalog_item_id");
     });
 
-    it("409: a frase, uma releitura, o formulário e o digitado ficam; o reenvio usa a versão relida", async () => {
+    it("409: o formulário é refeito do modelo relido (as edições caem), a frase fica até a próxima edição, e o reenvio leva a versão nova", async () => {
       mocked(api.updateDeviceModel).mockRejectedValueOnce(refusal(409, "device_model_changed"));
       setup();
       const p = await panel("Modelos de aparelho");
@@ -393,14 +471,32 @@ describe("PharmacyAdmin: insumos", () => {
       fireEvent.click(within(form()).getByRole("button", { name: "Revisar" }));
       fireEvent.click(await screen.findByRole("button", { name: "Salvar modelo" }));
       expect(await within(p).findByText(SUPPLIES_ERRORS.device_model_changed)).not.toBeNull();
-      await waitFor(() => expect(api.listAdminDeviceModels).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect((within(form()).getByLabelText("Fornecedor") as HTMLInputElement).value).toBe("Outra"));
+      expect((within(form()).getByLabelText("Nome") as HTMLInputElement).value).toBe("Glicosímetro G-100");
       expect(api.updateDeviceModel).toHaveBeenCalledTimes(1);
-      expect((within(form()).getByLabelText("Nome") as HTMLInputElement).value).toBe("Glicosímetro G-200");
+      expect(api.listAdminDeviceModels).toHaveBeenCalledTimes(2);
+      fireEvent.click(within(form()).getByLabelText("Ativo"));
+      expect(within(p).queryByText(SUPPLIES_ERRORS.device_model_changed)).toBeNull();
       fireEvent.click(within(form()).getByRole("button", { name: "Revisar" }));
       fireEvent.click(await screen.findByRole("button", { name: "Salvar modelo" }));
       await waitFor(() => expect(api.updateDeviceModel).toHaveBeenCalledTimes(2));
-      expect(mocked(api.updateDeviceModel).mock.calls[1]).toEqual([ "dm1", { name: "Glicosímetro G-200" }, 5 ]);
-      expect(api.listAdminDeviceModels).toHaveBeenCalledTimes(3);
+      expect(mocked(api.updateDeviceModel).mock.calls[1]).toEqual([ "dm1", { active: false }, 5 ]);
+    });
+
+    it("com o formulário editado, 'Novo modelo' e o 'Editar' de outro modelo ficam parados", async () => {
+      setup();
+      const p = await panel("Modelos de aparelho");
+      const row = await within(p).findByRole("row", { name: /Glicosímetro G-100/ });
+      fireEvent.click(within(row).getByRole("button", { name: "Editar" }));
+      const other = within(within(p).getByRole("row", { name: /Leitor Libre 2/ })).getByRole("button", { name: "Editar" }) as HTMLButtonElement;
+      const novo = within(p).getByRole("button", { name: "Novo modelo" }) as HTMLButtonElement;
+      expect(other.disabled).toBe(false);
+      setIn(form(), "Nome", "Glicosímetro G-200");
+      expect(other.disabled).toBe(true);
+      expect(novo.disabled).toBe(true);
+      setIn(form(), "Nome", "Glicosímetro G-100");
+      expect(other.disabled).toBe(false);
+      expect(novo.disabled).toBe(false);
     });
 
     it("duplo clique no Salvar modelo manda um pedido só", async () => {

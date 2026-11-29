@@ -4,9 +4,11 @@ interface Props<T extends string> {
   options: { key: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
+  // Troca parada (ex.: rascunho não salvo na tela).
+  disabled?: boolean;
 }
 
-export function SegmentedControl<T extends string>({ options, value, onChange }: Props<T>) {
+export function SegmentedControl<T extends string>({ options, value, onChange, disabled = false }: Props<T>) {
   return (
     <div
       role="tablist"
@@ -26,6 +28,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
             key={opt.key}
             type="button"
             role="tab"
+            disabled={disabled}
             aria-selected={active}
             onClick={() => onChange(opt.key)}
             className="mono"
@@ -33,7 +36,8 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
               padding: "4px 11px",
               border: "none",
               borderRadius: 6,
-              cursor: "pointer",
+              cursor: disabled ? "default" : "pointer",
+              opacity: disabled && !active ? 0.5 : 1,
               fontSize: 11,
               fontWeight: 600,
               letterSpacing: 0.3,

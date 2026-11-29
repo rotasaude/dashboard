@@ -206,9 +206,11 @@ describe("regras de cota", () => {
     const WHO = "confira para quem a regra vale: só tipos da lista do programa";
     expect(ruleProblems(rule({ profileMatch: { insulin_type: [ "nph", "regular", "analog", "none" ] } }), "diabetes")).toEqual([]);
     expect(ruleProblems(rule({ profileMatch: { insulin_type: [] } }), "diabetes")).toEqual([]);
-    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ "0", "10" ] } }), "diabetes")).toEqual([]);
+    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ 0, 10 ] } }), "diabetes")).toEqual([]);
+    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ "0", "10" ] } }), "diabetes")).toEqual([ WHO ]);
+    expect(ruleProblems(rule({ profileMatch: { applications_per_day: [ 1.5 ] } }), "diabetes")).toEqual([ WHO ]);
     expect(ruleProblems(rule({ profileMatch: { insulin_type: [ "novo" ] } }), "diabetes")).toEqual([ WHO ]);
-    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ "11" ] } }), "diabetes")).toEqual([ WHO ]);
+    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ 11 ] } }), "diabetes")).toEqual([ WHO ]);
     expect(ruleProblems(rule({ profileMatch: { stoma_type: [ "colostomy" ] } }), "diabetes")).toEqual([ WHO ]);
     expect(ruleProblems(rule({ group: "ostomy_bag", quantity: "60", profileMatch: { stoma_type: [ "colostomy", "other" ] } }), "ostomy")).toEqual([]);
     expect(ruleProblems(rule({ group: "ostomy_bag", quantity: "60", profileMatch: { insulin_type: [ "nph" ] } }), "ostomy")).toEqual([ WHO ]);
