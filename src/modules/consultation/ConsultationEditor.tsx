@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ApiError, errorCode, finalizeConsultation, saveConsultationDraft,
-  type ClinicalRecord, type Consultation, type ConsultationOptions, type DentalPlan, type DentalRole, type HealthUnit, type Sex
+  type ClinicalRecord, type Consultation, type ConsultationOptions, type DentalPlan, type DentalRole, type HealthUnit, type Sex,
+  type SupplyProgramAction
 } from "../../lib/api";
 import {
   SOAP_FIELDS, TEXT_MAX_LABEL, blockedReason, checkDraft, consultationError, consultationMessage, draftFrom, finalizeProblems, supplyProgramsKeyOn,
@@ -34,7 +35,7 @@ import { ExamRequestsField } from "./ExamRequestsField";
 import { NotificationSuggestions } from "./NotificationSuggestions";
 import { RegulationRequestsField } from "./RegulationRequestsField";
 import { REGULATION_REQUIRED_CODE, REGULATION_REQUIRED_TEXT, regulationFinalizeError } from "../../lib/regulation";
-import { SupplyProgramsField, SupplyProgramsOffNotice, quotasByProgram, type SupplyProgramsIssue } from "./SupplyProgramsField";
+import { SupplyIssueText, SupplyProgramsField, SupplyProgramsOffNotice, quotasByProgram, type SupplyProgramsIssue } from "./SupplyProgramsField";
 
 export interface ConsultationEditorProps {
   // Módulo 21a: prioridade de cada exame (com exam_tracking ligado).
@@ -80,8 +81,13 @@ export const URGENCY_OUTCOME_LATER = "O desfecho da urgência vem depois de fina
 const UNSAVED_DRAFT_TEXT = "o rascunho não foi salvo — veja o aviso no topo da consulta e tente de novo";
 
 // Na urgência, o rascunho vai sem `care_type` (o api recusaria o PATCH inteiro).
-function checkFor(d: ConsultationDraft, urgency: boolean, today: string): DraftCheck {
-  const check = checkDraft(d, today);
+// Com a seção de insumos oculta (`hiddenSupply`), as linhas salvas vão como o api as gravou, sem o filtro da tela (ninguém as edita
+// aqui; quem decide é o api), até "Remover o bloco" mandar `[]`.
+function checkFor(d: ConsultationDraft, urgency: boolean, today: string, hiddenSupply: SupplyProgramAction[] | null): DraftCheck {
+  const checked = checkDraft(d, today);
+  const check = hiddenSupply && checked.input.supply_programs
+    ? { ...checked, input: { ...checked.input, supply_programs: (d.supplyPrograms ?? []).length > 0 ? hiddenSupply : [] } }
+    : checked;
   if (!urgency) return check;
   const { care_type: _careType, ...input } = check.input;
   return { ...check, input };
@@ -92,16 +98,23 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
   const urgency = !!props.urgency;
   const queryClient = useQueryClient();
   const today = todayInCity();
-  // B2: a chave `supply_programs` vai (sempre, mesmo `[]`) ou nunca, decidido ao abrir o rascunho.
+  // B2: a chave `supply_programs` vai (sempre, mesmo `[]`) ou nunca, decidido ao abrir o rascunho. Fixo na montagem: a sessão que
+  // ganha `supply_programs` no meio do rascunho só vê a seção ao reabrir (seguro: a chave nunca some de um rascunho que a tinha).
   const [ supplyKey ] = useState(() => supplyProgramsKeyOn(consultation, { section: !!props.supplyPrograms, urgency }));
+  // Seção oculta (interruptor desligado ou sem permissão) com linhas salvas: elas seguem como gravadas, e o aviso de remoção aparece já.
+  const [ hiddenSupply ] = useState<SupplyProgramAction[] | null>(() => (supplyKey && !props.supplyPrograms
+    ? (consultation.supply_programs ?? []).map(({ quotas: _quotas, ...line }) => line as SupplyProgramAction)
+    : null));
   const [ draft, setDraft ] = useState<ConsultationDraft>(() => draftFrom(consultation, { supplyPrograms: supplyKey, today }));
   // Mesma forma (e ordem de chaves) do `value` do autosave: abrir o rascunho não dispara PATCH.
-  const [ initialKey ] = useState(() => JSON.stringify(checkFor(draftFrom(consultation, { supplyPrograms: supplyKey, today }), urgency, today).input));
+  const [ initialKey ] = useState(() =>
+    JSON.stringify(checkFor(draftFrom(consultation, { supplyPrograms: supplyKey, today }), urgency, today, hiddenSupply).input));
   // Módulo 27 insumos: a cota calculada pelo api (a do rascunho lido, depois a de cada PATCH), pelo programa da linha (A1);
   // a recusa do bloco (A2, B2) e os programas do último corpo enviado, para ler o `path` `supply_programs[i]`.
   const [ supplyQuotas, setSupplyQuotas ] = useState(() => quotasByProgram(consultation.supply_programs));
   const [ supplyIssue, setSupplyIssue ] = useState<SupplyProgramsIssue | null>(null);
-  const sentPrograms = useRef<string[]>([]);
+  // Começa pelo bloco gravado: é o que o api indexa numa finalização sem edição nesta sessão.
+  const sentPrograms = useRef<string[]>((consultation.supply_programs ?? []).map((l) => l.program));
   const reread = useRef<string | null>(null);
   const [ locked, setLocked ] = useState(false);
   const lockedRef = useRef(false);
@@ -148,7 +161,7 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
     return text;
   }
 
-  const check = checkFor(draft, urgency, today);
+  const check = checkFor(draft, urgency, today, hiddenSupply);
   const blocked = blockedReason(check);
   const autosave = useAutosave({
     value: check.input, initialKey, blockedReason: blocked, enabled: !locked && !sealing, delayMs: props.autosaveDelayMs ?? 1500,
@@ -193,7 +206,7 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
       .filter((p) => p.code !== "problem_required").map((p) => p.text)
     : [];
   const missing = [ ...new Set([
-    ...finalizeProblems(check, mode), ...dentalMissing, ...supplyProgramsMissing(draft.supplyPrograms ?? [], today), ...(outcomeIssue ? [ outcomeIssue ] : [])
+    ...finalizeProblems(check, mode), ...dentalMissing, ...(props.supplyPrograms ? supplyProgramsMissing(draft.supplyPrograms ?? [], today) : []), ...(outcomeIssue ? [ outcomeIssue ] : [])
   ]) ];
   const set = (patch: Partial<ConsultationDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -311,10 +324,12 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
           quotasFromApi={supplyQuotas} issue={supplyIssue} onChange={(supplyPrograms) => set({ supplyPrograms })}
           onRemoveBlock={() => set({ supplyPrograms: [] })} />
       )}
-      {/* B2: sem a seção (o interruptor saiu da sessão), o bloco gravado ainda pode travar o rascunho; a remoção fica à mão. */}
-      {!props.supplyPrograms && supplyIssue?.off && (
+      {/* B2: sem a seção (interruptor desligado ou sem permissão), o bloco gravado ainda pode travar o rascunho: a remoção fica à mão
+          de saída, sem esperar o 403; as linhas ocultas não entram no "o que falta" (quem decide é o api). */}
+      {hiddenSupply && ((draft.supplyPrograms ?? []).length > 0 || supplyIssue?.off) && (
         <section aria-label="Programas de insumos" style={box}>
           <SupplyProgramsOffNotice onRemove={() => set({ supplyPrograms: [] })} />
+          {supplyIssue && !supplyIssue.off && <SupplyIssueText issue={supplyIssue} />}
         </section>
       )}
       {/* Módulo 25 (ADR 0043): a notificação nunca bloqueia a finalização — fora de `missing`, de

@@ -43,6 +43,17 @@ export function SupplyProgramsOffNotice(props: { onRemove(): void }) {
   );
 }
 
+// A frase da recusa e, quando veio do autosave, o aviso de que o rascunho não salva (A2). Na linha, no topo da seção e na região
+// da seção oculta.
+export function SupplyIssueText(props: { issue: SupplyProgramsIssue }) {
+  return (
+    <>
+      <p style={alert}>{props.issue.text}</p>
+      {props.issue.stage === "save" && <p style={alert}>{LINE_REFUSED_TEXT}</p>}
+    </>
+  );
+}
+
 interface Props {
   patientId: string;
   value: SupplyProgramDraft[];
@@ -110,15 +121,7 @@ export function SupplyProgramsField(props: Props) {
     );
   }
 
-  function refusal(program: SupplyProgram) {
-    if (!issue || issue.off || issue.program !== program) return null;
-    return (
-      <>
-        <p style={alert}>{issue.text}</p>
-        {issue.stage === "save" && <p style={alert}>{LINE_REFUSED_TEXT}</p>}
-      </>
-    );
-  }
+  const refusal = (program: SupplyProgram) => (issue && !issue.off && issue.program === program ? <SupplyIssueText issue={issue} /> : null);
 
   function line(l: SupplyProgramDraft) {
     const undo = <button type="button" style={secondaryButtonStyle} onClick={() => remove(l.key)}>Desfazer</button>;
@@ -187,12 +190,7 @@ export function SupplyProgramsField(props: Props) {
     <section aria-label="Programas de insumos" style={box}>
       <h4 style={{ margin: 0, fontSize: 13 }}>Programas de insumos</h4>
       {issue?.off && <SupplyProgramsOffNotice onRemove={props.onRemoveBlock} />}
-      {issue && !issue.off && issue.program === null && (
-        <>
-          <p style={alert}>{issue.text}</p>
-          {issue.stage === "save" && <p style={alert}>{LINE_REFUSED_TEXT}</p>}
-        </>
-      )}
+      {issue && !issue.off && issue.program === null && <SupplyIssueText issue={issue} />}
       {PROGRAMS.map((program) => {
         const l = value.find((d) => d.program === program);
         return (

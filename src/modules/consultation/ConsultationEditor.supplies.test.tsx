@@ -82,6 +82,9 @@ function echo(quotas: (program: string) => SupplyProgramView["quotas"]) {
   });
 }
 
+const OPEN_OSTOMY = {
+  action: "open", program: "ostomy", cid10: "Z933", profile: { stoma_type: "colostomy" }, valid_until: "2027-05-26", preferred_unit_id: "u2"
+};
 const OPEN_DIABETES = {
   action: "open", program: "diabetes", cid10: "E119", profile: { insulin_type: "nph", applications_per_day: 2, measurements_per_day: 4 },
   valid_until: "2027-11-26", preferred_unit_id: "u1"
@@ -139,6 +142,8 @@ describe("ConsultationEditor — Programas de insumos (módulo 27)", () => {
     expect(api.saveConsultationDraft).not.toHaveBeenCalled();
     fillDiabetes();
     await waitFor(() => expect(lastBody()?.supply_programs).toEqual([ OPEN_DIABETES ]));
+    // Um corpo só: abrir o rascunho e a linha incompleta não salvaram nada.
+    expect(bodies()).toHaveLength(1);
     expect(await within(group("Diabetes")).findByText("120 · tira de glicemia a cada 30 dias")).not.toBeNull();
     // Uma ação por programa: o diabetes já tem a linha, a estomia ainda oferece a inscrição.
     expect(within(group("Diabetes")).queryByRole("button", { name: "Inscrever em Diabetes" })).toBeNull();
@@ -175,7 +180,7 @@ describe("ConsultationEditor — Programas de insumos (módulo 27)", () => {
 
     change(within(group("Diabetes")).getByLabelText("Aplicações por dia"), "2");
     expect(within(finalize).queryByRole("list", { name: "o que falta para finalizar" })).toBeNull();
-    await waitFor(() => expect(api.listPatientSupplyEnrollments).toHaveBeenCalledTimes(1));
+    expect(api.listPatientSupplyEnrollments).toHaveBeenCalledTimes(1);
     fireEvent.click(within(finalize).getByRole("button", { name: "Confirmar finalização" }));
     expect((await within(finalize).findByRole("alert")).textContent).toBe(SUPPLIES_ERRORS.enrollment_exists);
     expect(lastBody().supply_programs).toEqual([ OPEN_DIABETES ]);
@@ -253,6 +258,7 @@ describe("ConsultationEditor — Programas de insumos (módulo 27)", () => {
 
     text("Subjetivo (S)", "Refere sede.");
     await waitFor(() => expect(lastBody()?.supply_programs).toEqual([ { ...OPEN_DIABETES, valid_until: "2027-05-26" } ]));
+    expect(bodies()).toHaveLength(1);
     change(within(g).getByLabelText("Validade (meses)"), "12");
     await waitFor(() => expect(lastBody().supply_programs).toEqual([ OPEN_DIABETES ]));
   });
@@ -271,6 +277,7 @@ describe("ConsultationEditor — Programas de insumos (módulo 27)", () => {
     renderEditor({ consultation: saved, section: false });
     text("Subjetivo (S)", "Refere sede.");
     await waitFor(() => expect(lastBody()?.supply_programs).toEqual([ OPEN_DIABETES ]));
+    expect(bodies()).toHaveLength(1);
     cleanup();
     mocked(api.saveConsultationDraft).mockClear();
     renderEditor({ consultation: { ...saved, kind: "urgency" }, section: false, urgency: true });
@@ -359,5 +366,71 @@ describe("ConsultationEditor — Programas de insumos (módulo 27)", () => {
     expect(within(group("Diabetes")).queryByText(REFUSED_LINE_TEXT)).toBeNull();
     // Nenhuma releitura das inscrições fora do 409 (A3).
     expect(api.listPatientSupplyEnrollments).toHaveBeenCalledTimes(1);
+  });
+  it("rascunho reaberto e finalizado sem edição: a recusa cai na linha do bloco gravado (Important 1)", async () => {
+    const reopened = consultation({
+      plan: "Ajuste de dose; retorno em 30 dias.", conducts: [ "9" ],
+      evaluated_problems: [ { problem_id: "pp1", terminology: "ciap2", code: "T90", label: "Diabetes não insulino-dependente", action: "evaluate" } ],
+      supply_programs: [ { ...OPEN_OSTOMY, quotas: [] }, { ...OPEN_DIABETES, valid_until: "2027-05-26", quotas: [ STRIP_QUOTA ] } ] as SupplyProgramView[]
+    });
+    mocked(api.finalizeConsultation).mockRejectedValueOnce(new ApiError(409, { error: "enrollment_exists", path: "supply_programs[1].program" }, "409"));
+    renderEditor({ consultation: reopened });
+    await waitFor(() => expect(api.listPatientSupplyEnrollments).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Finalizar consulta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar finalização" }));
+    expect(await within(group("Diabetes")).findByText(SUPPLIES_ERRORS.enrollment_exists)).not.toBeNull();
+    expect(within(group("Estomia")).queryByText(SUPPLIES_ERRORS.enrollment_exists)).toBeNull();
+    await waitFor(() => expect(api.listPatientSupplyEnrollments).toHaveBeenCalledTimes(2));
+
+    mocked(api.finalizeConsultation).mockRejectedValueOnce(new ApiError(422, { error: "invalid_validity", path: "supply_programs[0].valid_until" }, "422"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar finalização" }));
+    expect(await within(group("Estomia")).findByText(SUPPLIES_ERRORS.invalid_validity)).not.toBeNull();
+    expect(within(group("Diabetes")).queryByText(SUPPLIES_ERRORS.invalid_validity)).toBeNull();
+    // Nenhuma edição: nenhum PATCH, e a consulta segue rascunho.
+    expect(api.saveConsultationDraft).not.toHaveBeenCalled();
+    expect(api.finalizeConsultation).toHaveBeenCalledTimes(2);
+  });
+
+  it("seção oculta com linha salva fora do prazo: o aviso aparece de saída, a remoção manda [] e a finalização não trava (Important 2)", async () => {
+    // Validade de 2 meses a partir de hoje: fora da janela de 3 a 12 meses (a tela a recusaria).
+    const stale = consultation({ supply_programs: [ { ...OPEN_DIABETES, valid_until: "2027-01-26", quotas: [ STRIP_QUOTA ] } as SupplyProgramView ] });
+    const { onFinalized } = renderEditor({ consultation: stale, section: false });
+    const region = screen.getByRole("region", { name: "Programas de insumos" });
+    expect(within(region).getByText(OFF_TEXT)).not.toBeNull();
+    expect(api.listPatientSupplyEnrollments).not.toHaveBeenCalled();
+    fireEvent.click(within(region).getByRole("button", { name: "Remover o bloco" }));
+    await waitFor(() => expect(api.saveConsultationDraft).toHaveBeenCalled());
+    // O primeiro corpo é a remoção: abrir não salvou nada.
+    expect(bodies()).toHaveLength(1);
+    expect(lastBody().supply_programs).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Programas de insumos" })).toBeNull());
+    fillMinimum();
+    fireEvent.click(screen.getByRole("button", { name: "Finalizar consulta" }));
+    const finalize = screen.getByRole("region", { name: "Finalizar consulta" });
+    expect(within(finalize).queryByRole("list", { name: "o que falta para finalizar" })).toBeNull();
+    fireEvent.click(within(finalize).getByRole("button", { name: "Confirmar finalização" }));
+    await waitFor(() => expect(onFinalized).toHaveBeenCalled());
+  });
+
+  it("seção oculta: as linhas ocultas não travam a finalização, e o 403 do interruptor mantém a remoção (Minor 1)", async () => {
+    mocked(api.saveConsultationDraft).mockImplementation(async (_id: string, input: ConsultationDraftInput) => {
+      if ((input.supply_programs ?? []).length > 0) throw new ApiError(403, { error: "feature_disabled", feature: "supply_programs" }, "403");
+      return consultation({ supply_programs: [] });
+    });
+    const stale = consultation({ supply_programs: [ { ...OPEN_DIABETES, valid_until: "2027-01-26", quotas: [ STRIP_QUOTA ] } as SupplyProgramView ] });
+    renderEditor({ consultation: stale, section: false });
+    text("Subjetivo (S)", "Refere sede.");
+    // A linha oculta vai como gravada (sem o filtro da tela); o api desligado recusa.
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("não salvo — os programas de insumos estão desligados nesta cidade"));
+    expect(bodies()).toHaveLength(1);
+    expect(lastBody().supply_programs).toEqual([ { ...OPEN_DIABETES, valid_until: "2027-01-26" } ]);
+    fillMinimum();
+    fireEvent.click(screen.getByRole("button", { name: "Finalizar consulta" }));
+    expect(screen.queryByRole("list", { name: "o que falta para finalizar" })).toBeNull();
+    const region = screen.getByRole("region", { name: "Programas de insumos" });
+    fireEvent.click(within(region).getByRole("button", { name: "Remover o bloco" }));
+    await waitFor(() => expect(lastBody().supply_programs).toEqual([]));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("salvo às 10:00"));
+    expect(screen.queryByRole("region", { name: "Programas de insumos" })).toBeNull();
   });
 });
