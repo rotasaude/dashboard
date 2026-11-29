@@ -175,6 +175,8 @@ describe("cliente dos insumos (módulo 27; contrato §1–§9; pré-voo B1–B6)
     fetchMock.mockReturnValueOnce(ok({ ...supplyImport(), rows: importRows(1, { status: "applied" }), next_before: "cur-3" }));
     await getSupplyEnrollmentImport("si1", { status: "applied", limit: 1 });
     expect(pathOf()).toBe("/pharmacy/supply_enrollment_imports/si1?status=applied&limit=1");
+    await getSupplyEnrollmentImport("si1", { limit: 0 });
+    expect(pathOf()).toBe("/pharmacy/supply_enrollment_imports/si1?limit=0");
     fetchMock.mockReturnValueOnce(ok(supplyImport()));
     expect(await getSupplyEnrollmentImport("si1")).toEqual({ ...supplyImport(), rows: [], next_before: null });
     expect(pathOf()).toBe("/pharmacy/supply_enrollment_imports/si1");

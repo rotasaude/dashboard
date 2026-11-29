@@ -5008,7 +5008,7 @@ export type ReceiptItemInput = (
   | { catalog_item_id: string; vector_product_id?: never; supply_catalog_item_id?: never; package?: PackageInput }
   | { vector_product_id: string; catalog_item_id?: never; supply_catalog_item_id?: never; package?: never }
   | { supply_catalog_item_id: string; catalog_item_id?: never; vector_product_id?: never; package?: PackageInput }
-) &{ lot_number: string; expires_on: string; manufacturer?: string; quantity: string } & BnafarLotInput;
+) & { lot_number: string; expires_on: string; manufacturer?: string; quantity: string } & BnafarLotInput;
 export interface ReceiptInput {
   location_id: string; document: { kind: "invoice" | "donation"; number: string; supplier: string }; items: ReceiptItemInput[];
 }
@@ -9257,8 +9257,9 @@ export async function uploadSupplyEnrollmentImport(file: Blob): Promise<SupplyEn
 }
 
 export async function getSupplyEnrollmentImport(id: string, q: SupplyImportQuery = {}): Promise<SupplyEnrollmentImportDetail> {
+  // `limit` vai sempre que vier, inclusive 0 (o api o recusa com invalid_limit em vez de a tela cair no padrão de 50).
   const b = await jsonFetch<SupplyEnrollmentImportDetail>(withQuery(phPath("supply_enrollment_imports", id),
-    bnafarParams([ [ "before", q.before ], [ "status", q.status ], [ "limit", q.limit ? String(q.limit) : null ] ])));
+    bnafarParams([ [ "before", q.before ], [ "status", q.status ], [ "limit", q.limit != null ? String(q.limit) : null ] ])));
   return { ...b, rows: b.rows ?? [], next_before: b.next_before ?? null };
 }
 

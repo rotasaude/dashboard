@@ -6,9 +6,9 @@ import { sessionWith } from "./campaignFixtures";
 import { UBS_REF } from "./pharmacyFixtures";
 
 // Formas do api do módulo 27 insumos (apps/api/.claude/mod27s: SupplyPrograms::Json, DeviceLoans::Json, Pharmacy::Json.supply_item,
-// SupplyEnrollmentImportsController#render_import; pré-voo B1–B6). Hoje: segunda, 2026-11-30; dados ilustrativos.
-export const TODAY27S = "2026-11-30";
-export const NOW27S = "2026-11-30T10:00:00-03:00";
+// SupplyEnrollmentImportsController#render_import; pré-voo B1–B6). Hoje: quinta, 2026-11-26 (Global Constraints do plano); dados ilustrativos.
+export const TODAY27S = "2026-11-26";
+export const NOW27S = "2026-11-26T10:00:00-03:00";
 
 export const SUPPLY_FEATURES = [ "pharmacy", "pharmacy_supplies", "supply_programs", "clinical_record" ];
 export const supplyUser = (roles: string[] = [ "pharmacist" ], features: string[] = SUPPLY_FEATURES): SessionUser =>
