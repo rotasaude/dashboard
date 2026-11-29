@@ -190,3 +190,12 @@ describe("interruptores do 27b (contrato §1, Q6)", () => {
     expect(hasFeature({ features: [ "bnafar_mock" ] }, "bnafar_mock")).toBe(true);
   });
 });
+
+describe("interruptores do módulo 27 insumos (contrato §1)", () => {
+  it("os dois rótulos, letra por letra, e a leitura da sessão", () => {
+    expect(featureLabel("pharmacy_supplies")).toBe("Insumos na farmácia");
+    expect(featureLabel("supply_programs")).toBe("Programas de insumos (diabetes e estomia)");
+    expect(hasFeature({ features: [ "pharmacy", "pharmacy_supplies" ] }, "pharmacy_supplies")).toBe(true);
+    expect(hasFeature({ features: [ "pharmacy", "pharmacy_supplies" ] }, "supply_programs")).toBe(false);
+  });
+});

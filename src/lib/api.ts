@@ -491,12 +491,17 @@ export interface HealthUnit extends Partial<UnitAddress> {
   // Módulo 32a (contrato §1, Q8): prefixo da senha (1 a 3 letras maiúsculas) e tempos de espera na TV (UPA). Ausentes em api anterior.
   ticket_prefix?: string | null;
   show_wait_times?: boolean;
+  // Módulo 27 insumos (Q3, Q11; api Task 13): ponto de atenção à pessoa estomizada e o responsável (só id e nome).
+  ostomy_service?: boolean;
+  ostomy_responsible?: { id: string; name: string } | null;
 }
 // Campos do módulo 31 na escrita da unidade: cada chave só vai no corpo quando recebida (null apaga).
 // Módulo 32a: `ticket_prefix` só como texto válido (null → 422 invalid_ticket_prefix) e `show_wait_times` (Q8, E6).
 export interface UnitCapsInput {
   caps_modality?: string | null; service_classification?: string | null; phone?: string | null;
   ticket_prefix?: string; show_wait_times?: boolean;
+  // Módulo 27 insumos (Q11): o responsável só na edição (na criação o api recusa o não nulo; pré-voo A18).
+  ostomy_service?: boolean; ostomy_responsible_professional_id?: string | null;
 }
 const unitCapsBody = (caps?: UnitCapsInput): Record<string, string | boolean | null> =>
   Object.fromEntries(Object.entries(caps ?? {}).filter(([ , v ]) => v !== undefined)) as Record<string, string | boolean | null>;
@@ -1708,6 +1713,8 @@ export interface Consultation {
   regulation_not_sent?: RegulationNotSent[];
   // Módulo 28 (contrato §2/§4): ausente = consulta comum (`general`).
   kind?: ConsultationKind; baseline?: boolean; dental?: DentalBlock | null;
+  // Módulo 27 insumos (Q15): só no rascunho, cada linha com a cota calculada pelo api; a finalização zera o bloco.
+  supply_programs?: SupplyProgramView[];
 }
 export interface ConsultationSummary {
   id: string; finalized_at: string; author_name: string; cbo_label: string; care_type_label: string;
@@ -1736,6 +1743,8 @@ export interface ConsultationDraftInput {
   evaluated_problems: EvaluatedProblem[]; conducts: string[]; exam_requests: ExamRequest[];
   // Módulo 28 (contrato §2): só na consulta odontológica.
   dental?: DentalFields;
+  // Módulo 27 insumos (Q22): só na consulta `general`; sem a chave o api mantém o bloco gravado e `[]` o limpa.
+  supply_programs?: SupplyProgramAction[];
 }
 // O mesmo corpo do POST /attendance/attendances/:id/close.
 export interface OutcomeBody { outcome: CareOutcome; referral_unit_id?: string; referral_note?: string }
@@ -2397,7 +2406,9 @@ export type TimelineKind =
   // Módulo 32a (§10, Q27): passagem pela UPA; detail_ref { type: "consultation", id } da consulta finalizada, ou nulo.
   | "urgency"
   // Módulo 24b (Q18, D-13): visita domiciliar e atividade coletiva; detail_ref nulo ou de visita, sem detalhe nesta entrega. Status "recorded"/"withdrawn".
-  | "home_visit" | "collective_activity";
+  | "home_visit" | "collective_activity"
+  // Módulo 27 insumos (Q7; api Task 17): inscrição em programa, status "recorded", título e resumo prontos, unit nula sem unidade preferida.
+  | "supply_enrollment";
 
 export interface TimelineDetailRef { type: string; id: string }
 export interface TimelineEntry {
@@ -4928,12 +4939,15 @@ export type PrescriptionKind = "digital" | "external";
 export interface StockItem {
   catalog_item_id: string | null; catmat_code: number | null; name: string; unit: string; dispensing_unit: string;
   controlled: boolean; controlled_list: string | null;
-  immunobiological_code?: string | null; item_kind?: "medication" | "immunobiological" | "vector_control";
+  immunobiological_code?: string | null; item_kind?: "medication" | "immunobiological" | "vector_control" | "supply";
   // Módulo 27b (Q43): o VMP do medicamento (o api acrescenta em rodada própria); sem ele não há AMPP a escolher.
   vmp_code?: string | null;
   // Módulo 35a (D-8; Pharmacy::Json.vector_item): produto de campo sem CATMAT, com o código do produto; `unit` e
   // `dispensing_unit` são a unidade do produto (g, ml, un).
   vector_product_id?: string | null; code?: string;
+  // Módulo 27 insumos (Q9; Pharmacy::Json.supply_item): o material com `catalog_item_id` nulo, a chave dele e o grupo
+  // de programa (`group`); `unit` e `dispensing_unit` são a unidade de fornecimento.
+  supply_catalog_item_id?: string | null; group?: SupplyGroup | (string & {}) | null;
 }
 // Módulo 29 (V19): lote de vacina leva `manufacturer_key` (chave do catálogo); o api não manda código RNDS no lote
 // (o plano dizia `manufacturer_code`), e `manufacturer` é o NOME. Lote de medicamento não traz a chave.
@@ -4958,7 +4972,11 @@ export interface PharmacySettings {
   expiry_alert_days: number; adjustment_approval_percent: number;
 }
 // O api sempre manda `item` na saída (GET e PUT); na entrada só vão `catalog_item_id` e `minimum`. O GET omite o mínimo zero.
-export interface StockMinimum { catalog_item_id: string; minimum: string; item: StockItem }
+// Módulo 27 insumos (B6): a linha do material vem com `catalog_item_id` nulo e `supply_catalog_item_id`; a chave da linha é
+// `supply_catalog_item_id ?? catalog_item_id`.
+export interface StockMinimum { catalog_item_id: string | null; supply_catalog_item_id?: string | null; minimum: string; item: StockItem }
+// O PUT troca a lista inteira do local: cada linha leva uma chave OU a outra.
+export type MinimumInput = ({ catalog_item_id: string } | { supply_catalog_item_id: string }) & { minimum: string };
 
 // `lots[]` só traz lote com saldo > 0 ou em trânsito > 0 (FEFO). Por lote: `expired` = validade < hoje; `expiring_soon` = não vencido e
 // dentro do alerta de validade da cidade. Na POSIÇÃO, `expiring_soon` inclui os já vencidos (é a lista "vencendo e vencidos").
@@ -4970,6 +4988,8 @@ export interface StockPosition {
 }
 export interface PositionQuery {
   locationId?: string | null; q?: string | null; catalogItemId?: string | null; expiring?: boolean; belowMinimum?: boolean; before?: string | null;
+  // Módulo 27 insumos: nunca junto com `catalogItemId` (o api recusa as duas chaves).
+  supplyCatalogItemId?: string | null;
 }
 // next_before: cursor opaco do api; repasse como veio.
 export interface PositionPage { positions: StockPosition[]; next_before: string | null }
@@ -4983,10 +5003,12 @@ export interface MovementPage { movements: StockMovement[]; next_before: string 
 export interface PackageInput { units_per_package: number; packages: number }
 // Módulo 35a (D-8; record_entry.rb): no local `vector_control` a linha leva `vector_product_id` no lugar de `catalog_item_id`,
 // sem embalagem (`package` numa linha de produto de campo → 422 path items[i].package). Uma chave OU a outra, nunca as duas.
+// Módulo 27 insumos (Q9): o material leva `supply_catalog_item_id`, com a embalagem na regra do medicamento.
 export type ReceiptItemInput = (
-  | { catalog_item_id: string; vector_product_id?: never; package?: PackageInput }
-  | { vector_product_id: string; catalog_item_id?: never; package?: never }
-) & { lot_number: string; expires_on: string; manufacturer?: string; quantity: string } & BnafarLotInput;
+  | { catalog_item_id: string; vector_product_id?: never; supply_catalog_item_id?: never; package?: PackageInput }
+  | { vector_product_id: string; catalog_item_id?: never; supply_catalog_item_id?: never; package?: never }
+  | { supply_catalog_item_id: string; catalog_item_id?: never; vector_product_id?: never; package?: PackageInput }
+) &{ lot_number: string; expires_on: string; manufacturer?: string; quantity: string } & BnafarLotInput;
 export interface ReceiptInput {
   location_id: string; document: { kind: "invoice" | "donation"; number: string; supplier: string }; items: ReceiptItemInput[];
 }
@@ -5068,14 +5090,18 @@ export interface DispensationInput {
   retention?: { notification_number?: string };
 }
 // D12 e H12: item com id (alvo da devolução), item e lote embutidos e `returned_total`.
+// Módulo 27 insumos: o item da retirada pela inscrição vem com `catalog_item_id` nulo e `supply_catalog_item_id`.
 export interface DispensedItem {
-  id: string; prescription_item_id: string | null; catalog_item_id: string; item: StockItem;
+  id: string; prescription_item_id: string | null; catalog_item_id: string | null; supply_catalog_item_id?: string | null; item: StockItem;
   lot_id: string; lot: { id: string; lot_number: string; expires_on: string };
   quantity: string; returned_total: string; mapped_from_free_text: boolean;
 }
+// Módulo 27 insumos (Q10): a retirada pela inscrição vem com `prescription: null`, a inscrição e quem retirou (só o nome,
+// nunca o documento); a de medicamento não traz as chaves novas.
 export interface Dispensation {
-  id: string; location: LocationRef; prescription: { kind: PrescriptionKind | string; id: string }; patient: PharmacyPatient;
+  id: string; location: LocationRef; prescription: { kind: PrescriptionKind | string; id: string } | null; patient: PharmacyPatient;
   by: { name: string | null; role: string }; at: string; items: DispensedItem[]; retention: { notification_number: string | null } | null;
+  supply_enrollment?: { id: string; program: SupplyProgram | (string & {}) } | null; collector?: { name: string } | null;
 }
 export interface DispensationPage { dispensations: Dispensation[]; next_before: string | null }
 // Devolução (H12): volta ao mesmo lote; a resposta é a dispensação inteira, atualizada.
@@ -5138,15 +5164,17 @@ export async function getMinimums(locationId: string): Promise<StockMinimum[]> {
   return (await jsonFetch<{ minimums?: StockMinimum[] }>(phPath("locations", locationId, "minimums"))).minimums ?? [];
 }
 
-export async function putMinimums(locationId: string, rows: { catalog_item_id: string; minimum: string }[]): Promise<StockMinimum[]> {
+export async function putMinimums(locationId: string, rows: MinimumInput[]): Promise<StockMinimum[]> {
   const b = await jsonFetch<{ minimums?: StockMinimum[] }>(phPath("locations", locationId, "minimums"), phWrite("PUT", { minimums: rows }));
   return b.minimums ?? [];
 }
 
 // ── Catálogo, entradas e abertura ──
 // Módulo 35a (D-8): `domain: "vector_control"` busca os produtos ATIVOS de campo (q vazio traz todos); sem domínio, o CATMAT.
-export async function searchPharmacyItems(q: string, domain?: "vector_control"): Promise<StockItem[]> {
-  return (await jsonFetch<{ items?: StockItem[] }>(phPath("items", "search"), phWrite("POST", domain ? { q, domain } : { q }))).items ?? [];
+// Módulo 27 insumos (Q9): `"supply"` vai como `item_kind` e busca os materiais; as duas chaves juntas o api recusa.
+export async function searchPharmacyItems(q: string, kind?: "vector_control" | "supply"): Promise<StockItem[]> {
+  const body = kind === "supply" ? { q, item_kind: kind } : kind ? { q, domain: kind } : { q };
+  return (await jsonFetch<{ items?: StockItem[] }>(phPath("items", "search"), phWrite("POST", body))).items ?? [];
 }
 
 export function recordReceipt(input: ReceiptInput): Promise<StockReceipt> {
@@ -5160,7 +5188,7 @@ export function recordOpening(input: PharmacyOpeningInput): Promise<StockReceipt
 // ── Posição e extrato ──
 export async function listPositions(q: PositionQuery): Promise<PositionPage> {
   const p = phParams([
-    [ "location_id", q.locationId ], [ "q", q.q ], [ "catalog_item_id", q.catalogItemId ],
+    [ "location_id", q.locationId ], [ "q", q.q ], [ "catalog_item_id", q.catalogItemId ], [ "supply_catalog_item_id", q.supplyCatalogItemId ],
     [ "expiring", q.expiring ], [ "below_minimum", q.belowMinimum ]
   ], q.before);
   const b = await jsonFetch<{ positions?: StockPosition[]; next_before?: string | null }>(withQuery(phPath("positions"), p));
@@ -9029,4 +9057,219 @@ export function checkBnafarCredential(): Promise<IntegrationCredential> {
 // A chave `cnes` é obrigatória no corpo (`null` limpa); 404 sem rede de frio, 409 `cnes_in_use`.
 export function setColdChainCentralCnes(cnes: string | null): Promise<AdminLocation> {
   return jsonFetch<AdminLocation>(vacPath("admin", "cold_chain_central"), vacWrite("PATCH", { cnes }));
+}
+
+// ─── Insumos (módulo 27; contrato 2026-11-25 §1–§9, Q1–Q13) ───
+// Caminhos do 27a (phPath/phWrite), menos o painel do paciente, que fica em /attendance (Q22, pré-voo B1). Listas novas em
+// `{ items, next_before }` (ausente = vazio). Na URL só ids, programa, situação, cursor e limite: CID, perfil, laudo, quem retira,
+// motivo e código do farmacêutico vão no corpo. Formas conferidas contra o api (apps/api, feat/mod-27-supplies): onde o plano dizia
+// outra coisa, vale o api (B1, B3, B4, B6, N12, Q32).
+
+export type SupplyProgram = "diabetes" | "ostomy";
+export type SupplyGroup = "glucose_strip" | "lancet" | "insulin_syringe" | "pen_needle" | "ostomy_bag" | "ostomy_accessory" | "other";
+export type InsulinType = "nph" | "regular" | "analog" | "none";
+export type StomaType = "colostomy" | "ileostomy" | "urostomy" | "other";
+export type EnrollmentStatus = "active" | "inactive" | "closed";
+export type EnrollmentOrigin = "consultation" | "external_report" | "import";
+export interface DiabetesProfile { insulin_type: InsulinType; applications_per_day: number; measurements_per_day: number }
+export interface OstomyProfile { stoma_type: StomaType }
+export type SupplyProfile = DiabetesProfile | OstomyProfile;
+// Cota congelada (Quota.compute): `rule_id` nulo quando veio de `quota_overrides` sem regra.
+export interface SupplyQuota { rule_id: string | null; group: SupplyGroup | (string & {}); quantity: number; period_days: number }
+// Farmácia (api Task 10): a cota com o saldo do ciclo, sem CID nem perfil. Período nulo = sem retirada no ciclo (Q23).
+export interface SupplyQuotaBalance {
+  group: SupplyGroup | (string & {}); quantity: number; period_days: number; available: number; period_start: string | null; period_end: string | null;
+}
+export interface EnrollmentDevice { loan_id: string; model: { id: string; name: string; kind: string }; serial_number: string; compatible_item: StockItem | null }
+// N1: a lista da farmácia só traz `active` e `inactive`; `devices` só na de diabetes (vazio nas outras).
+export interface PharmacySupplyEnrollment {
+  id: string; program: SupplyProgram | (string & {}); status: EnrollmentStatus | (string & {}); valid_until: string; expired: boolean;
+  preferred_unit: { id: string; name: string } | null; last_withdrawal_at: string | null;
+  quotas: SupplyQuotaBalance[]; devices: EnrollmentDevice[];
+}
+// Painel do paciente (Q7; api Task 9): lista sem CID nem perfil, com as `closed` (N2); o detalhe traz os dois.
+export interface SupplyEnrollmentSummary {
+  id: string; version: number; program: SupplyProgram | (string & {}); status: EnrollmentStatus | (string & {}); valid_until: string;
+  preferred_unit: { id: string; name: string } | null; quotas: SupplyQuota[]; last_withdrawal_at: string | null;
+}
+export interface SupplyEnrollmentDetail extends SupplyEnrollmentSummary {
+  cid10: string; profile: SupplyProfile; origin: EnrollmentOrigin | (string & {}); external_report: ExternalReportInput | null;
+}
+// Bloco do rascunho (Q7; api Valor 5): `close` só leva `enrollment_id`; a cota do cliente é ignorada. Uma linha por programa (A1).
+export type SupplyProgramAction =
+  | { action: "open"; program: SupplyProgram; cid10: string; profile: SupplyProfile; valid_until: string; preferred_unit_id: string;
+      quota_overrides?: { group: SupplyGroup; quantity: number }[]; override_reason?: string }
+  | { action: "renew"; program: SupplyProgram; enrollment_id: string; cid10: string; profile: SupplyProfile; valid_until: string; preferred_unit_id: string;
+      quota_overrides?: { group: SupplyGroup; quantity: number }[]; override_reason?: string }
+  | { action: "close"; program: SupplyProgram; enrollment_id: string };
+// Leitura do rascunho: cada linha volta com a `quotas` calculada pelo api (a cota à vista).
+export type SupplyProgramView = SupplyProgramAction & { quotas?: SupplyQuota[] };
+export interface CollectorInput { name: string; document: string }
+// Q10 (api Task 11): `override` só quando há linha acima do saldo; o farmacêutico na própria sessão não manda `pharmacist_user_id` nem `code`.
+export interface SupplyOverride { reason: string; pharmacist_user_id?: string; code?: string }
+export interface SupplyDispensationInput {
+  location_id: string; enrollment_id: string;
+  items: { supply_catalog_item_id: string; lot_id: string; quantity: string }[];
+  collector?: CollectorInput; override?: SupplyOverride;
+}
+// B5 (Q24): as recusas da exceção, casadas pelo `error`, nunca pelo status. O código errado é 422 (nunca 401: o dashboard lê 401
+// como sessão vencida); sem farmacêutico, 403; o teto de 10 tentativas em 3 minutos, 429.
+export type SupplyOverrideRefusal =
+  | { status: 422; body: { error: "override_code_invalid"; path: "override.code" } }
+  | { status: 403; body: { error: "override_requires_pharmacist"; path: "override.pharmacist_user_id" } }
+  | { status: 429; body: { error: "too_many_requests" } };
+export interface LocationPharmacist { user_id: string; name: string | null }
+// api Task 10: `CRM` ou `COREN`; só paciente existente (a busca da farmácia cria o paciente do par validado, como no 27a).
+export interface ExternalReportInput { professional_name: string; council: "CRM" | "COREN"; council_state: string; council_number: string; issued_on: string }
+export interface ExternalEnrollmentInput {
+  location_id: string; patient_id: string; program: SupplyProgram; cid10: string; profile: SupplyProfile; preferred_unit_id: string;
+  valid_until: string; external_report: ExternalReportInput;
+}
+export type DeviceKind = "glucometer" | "cgm_reader";
+export type DeviceLoanStatus = "active" | "returned" | "replaced" | "lost";
+export interface DeviceModel {
+  id: string; version: number; name: string; kind: DeviceKind | (string & {}); supplier: string | null;
+  compatible_supply_catalog_item_id: string | null; compatible_item?: StockItem | null; active: boolean;
+}
+export interface DeviceModelInput { name: string; kind: DeviceKind; supplier: string | null; compatible_supply_catalog_item_id: string | null; active: boolean }
+// api Task 14: a lista por unidade traz `patient_id` e o aparelho, nunca o nome do paciente nem o boletim.
+// B3 (Q27): `health_unit` é a de origem; `closed_health_unit`, a do ato que encerrou (nula no ativo).
+export interface DeviceLoan {
+  id: string; version: number; status: DeviceLoanStatus | (string & {}); model: { id: string; name: string; kind: string }; serial_number: string;
+  patient_id: string; health_unit: { id: string; name: string }; closed_health_unit: { id: string; name: string } | null;
+  term_accepted_at: string; loaned_at: string; returned_at: string | null; replaced_by_loan_id: string | null;
+}
+export interface DeviceLoanInput { location_id: string; patient_id: string; device_model_id: string; serial_number: string; term_accepted: true }
+// B3: todo fim de empréstimo leva o local de quem atende; a troca exige o termo de novo.
+export interface DeviceLoanReturnInput { location_id: string; expected_version: number }
+export interface DeviceLoanReplaceInput {
+  location_id: string; expected_version: number; device_model_id: string; serial_number: string; term_accepted: true;
+}
+export interface DeviceLoanLossInput { location_id: string; expected_version: number; police_report_number: string }
+export interface DeviceLoanQuery { healthUnitId: string; status?: DeviceLoanStatus | null; before?: string | null }
+// next_before: cursor opaco do api; repasse como veio.
+export interface DeviceLoanPage { items: DeviceLoan[]; next_before: string | null }
+// Q8 (api Task 8): por programa; a ordem da lista é a ordem de aplicação (a primeira que casa vale). O GET traz `id` e `position`
+// (a partir de 1); o PUT os aceita e ignora (N12).
+export interface SupplyQuotaRule {
+  id?: string; position?: number; group: SupplyGroup; profile_match: Record<string, string[]>;
+  kind: "fixed" | "per_prescription"; quantity: number | null; factor_field: "measurements_per_day" | "applications_per_day" | null;
+  period_days: number; cap: number | null;
+}
+export interface SupplyQuotaRuleSet { program: SupplyProgram; version: number; rules: SupplyQuotaRule[] }
+// Q12 (api Task 16); B4 e Q32: o relatório só traz contagens e códigos, `errors_by_code` em OBJETO; `rows_applied` é contado das
+// linhas `applied` em qualquer situação (o resto é o retrato da conferência). As linhas: número, situação e códigos.
+export type SupplyImportStatus = "uploaded" | "validated" | "applied" | "discarded";
+export type SupplyImportRowStatus = "valid" | "error" | "applied";
+export interface SupplyImportReport { rows_valid: number; rows_applied: number; rows_error: number; errors_by_code: Record<string, number> }
+export interface SupplyEnrollmentImport {
+  id: string; status: SupplyImportStatus | (string & {}); version: number; rows_total: number; rows_valid: number;
+  created_at: string; applied_at: string | null; uploaded_by: { name: string }; report: SupplyImportReport;
+}
+export interface SupplyImportRow { line: number; status: SupplyImportRowStatus | (string & {}); error_codes: string[] }
+// next_before: cursor opaco da continuação das linhas, na ordem da planilha.
+export interface SupplyEnrollmentImportDetail extends SupplyEnrollmentImport { rows: SupplyImportRow[]; next_before: string | null }
+export interface SupplyImportQuery { before?: string | null; status?: SupplyImportRowStatus; limit?: number }
+
+// ── Inscrições e retirada (farmácia) ──
+export async function listSupplyEnrollments(patientId: string): Promise<PharmacySupplyEnrollment[]> {
+  return (await jsonFetch<{ items?: PharmacySupplyEnrollment[] }>(
+    withQuery(phPath("supply_enrollments"), new URLSearchParams({ patient_id: patientId })))).items ?? [];
+}
+
+export function createExternalSupplyEnrollment(input: ExternalEnrollmentInput): Promise<SupplyEnrollmentSummary> {
+  return jsonFetch<SupplyEnrollmentSummary>(phPath("supply_enrollments"), phWrite("POST", input));
+}
+
+// 201 com o <dispensation> (`prescription: null`). Recusas da exceção: SupplyOverrideRefusal.
+export function recordSupplyDispensation(input: SupplyDispensationInput): Promise<Dispensation> {
+  return jsonFetch<Dispensation>(phPath("supply_dispensations"), phWrite("POST", input));
+}
+
+export async function listLocationPharmacists(locationId: string): Promise<LocationPharmacist[]> {
+  return (await jsonFetch<{ items?: LocationPharmacist[] }>(phPath("locations", locationId, "pharmacists"))).items ?? [];
+}
+
+// ── Painel do paciente (prontuário, com trilha; /attendance, B1) ──
+export async function listPatientSupplyEnrollments(patientId: string): Promise<SupplyEnrollmentSummary[]> {
+  return (await jsonFetch<{ items?: SupplyEnrollmentSummary[] }>(attendanceDocPath("patients", patientId, "supply_enrollments"))).items ?? [];
+}
+
+export function getSupplyEnrollment(id: string): Promise<SupplyEnrollmentDetail> {
+  return jsonFetch<SupplyEnrollmentDetail>(attendanceDocPath("supply_enrollments", id));
+}
+
+// ── Modelos de aparelho e comodato ──
+export async function listDeviceModels(): Promise<DeviceModel[]> {
+  return (await jsonFetch<{ items?: DeviceModel[] }>(phPath("device_models"))).items ?? [];
+}
+
+export async function listAdminDeviceModels(): Promise<DeviceModel[]> {
+  return (await jsonFetch<{ items?: DeviceModel[] }>(phPath("admin", "device_models"))).items ?? [];
+}
+
+export function createDeviceModel(input: DeviceModelInput): Promise<DeviceModel> {
+  return jsonFetch<DeviceModel>(phPath("admin", "device_models"), phWrite("POST", input));
+}
+
+// O PATCH só muda as chaves enviadas.
+export function updateDeviceModel(id: string, input: Partial<DeviceModelInput>, expectedVersion: number): Promise<DeviceModel> {
+  return jsonFetch<DeviceModel>(phPath("admin", "device_models", id), phWrite("PATCH", { ...input, expected_version: expectedVersion }));
+}
+
+export async function listDeviceLoans(q: DeviceLoanQuery): Promise<DeviceLoanPage> {
+  const b = await jsonFetch<Partial<DeviceLoanPage>>(
+    withQuery(phPath("device_loans"), phParams([ [ "health_unit_id", q.healthUnitId ], [ "status", q.status ] ], q.before)));
+  return { items: b.items ?? [], next_before: b.next_before ?? null };
+}
+
+export function createDeviceLoan(input: DeviceLoanInput): Promise<DeviceLoan> {
+  return jsonFetch<DeviceLoan>(phPath("device_loans"), phWrite("POST", input));
+}
+
+export function returnDeviceLoan(id: string, input: DeviceLoanReturnInput): Promise<DeviceLoan> {
+  return jsonFetch<DeviceLoan>(phPath("device_loans", id, "return"), phWrite("POST", input));
+}
+
+// 201 com o empréstimo NOVO (B3).
+export function replaceDeviceLoan(id: string, input: DeviceLoanReplaceInput): Promise<DeviceLoan> {
+  return jsonFetch<DeviceLoan>(phPath("device_loans", id, "replace"), phWrite("POST", input));
+}
+
+// O boletim só no corpo; a resposta não o traz.
+export function reportDeviceLoanLost(id: string, input: DeviceLoanLossInput): Promise<DeviceLoan> {
+  return jsonFetch<DeviceLoan>(phPath("device_loans", id, "loss"), phWrite("POST", input));
+}
+
+// ── Regras de cota (municipal_admin; PUT com step-up) ──
+export function getSupplyQuotaRules(program: SupplyProgram): Promise<SupplyQuotaRuleSet> {
+  return jsonFetch<SupplyQuotaRuleSet>(withQuery(phPath("admin", "supply_quota_rules"), new URLSearchParams({ program })));
+}
+
+export function putSupplyQuotaRules(program: SupplyProgram, rules: SupplyQuotaRule[], expectedVersion: number): Promise<SupplyQuotaRuleSet> {
+  return jsonFetch<SupplyQuotaRuleSet>(phPath("admin", "supply_quota_rules"), phWrite("PUT", { program, expected_version: expectedVersion, rules }));
+}
+
+// ── Importação dos pacientes dos programas (sem lista: a tela abre a que acabou de enviar) ──
+// Só o conteúdo: o nome do arquivo não vai.
+export async function uploadSupplyEnrollmentImport(file: Blob): Promise<SupplyEnrollmentImportDetail> {
+  return jsonFetch<SupplyEnrollmentImportDetail>(phPath("supply_enrollment_imports"), phWrite("POST", { file_base64: await readBase64(file) }));
+}
+
+export async function getSupplyEnrollmentImport(id: string, q: SupplyImportQuery = {}): Promise<SupplyEnrollmentImportDetail> {
+  const b = await jsonFetch<SupplyEnrollmentImportDetail>(withQuery(phPath("supply_enrollment_imports", id),
+    bnafarParams([ [ "before", q.before ], [ "status", q.status ], [ "limit", q.limit ? String(q.limit) : null ] ])));
+  return { ...b, rows: b.rows ?? [], next_before: b.next_before ?? null };
+}
+
+export function applySupplyEnrollmentImport(id: string, expectedVersion: number): Promise<SupplyEnrollmentImportDetail> {
+  return jsonFetch<SupplyEnrollmentImportDetail>(phPath("supply_enrollment_imports", id, "apply"), phWrite("POST", { expected_version: expectedVersion }));
+}
+
+export function discardSupplyEnrollmentImport(id: string, expectedVersion: number): Promise<SupplyEnrollmentImportDetail> {
+  return jsonFetch<SupplyEnrollmentImportDetail>(phPath("supply_enrollment_imports", id, "discard"), phWrite("POST", { expected_version: expectedVersion }));
+}
+
+export function fetchSupplyEnrollmentImportTemplate(): Promise<SignatureFile> {
+  return binaryFetch(phPath("supply_enrollment_imports", "template.csv"), "text/csv");
 }
