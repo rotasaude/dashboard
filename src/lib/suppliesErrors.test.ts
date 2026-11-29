@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
 import { pharmacyError } from "./pharmacy";
-import { SUPPLIES_DISABLED, SUPPLIES_ERRORS, SUPPLY_PROGRAMS_DISABLED, suppliesError, suppliesRefusals } from "./suppliesErrors";
+import { OVERRIDE_RATE_LIMITED, READ_RATE_LIMITED, SUPPLIES_DISABLED, SUPPLIES_ERRORS, SUPPLY_PROGRAMS_DISABLED, suppliesError, suppliesRefusals } from "./suppliesErrors";
 
 const e = (status: number, body: unknown) => new ApiError(status, body, String(status));
 
@@ -11,7 +11,7 @@ const CODES = [
   "enrollment_exists", "enrollment_not_active", "enrollment_expired", "supply_enrollment_changed", "supply_quota_rules_changed",
   "device_loan_changed", "device_model_changed", "supply_enrollment_import_changed", "serial_in_use", "term_required", "item_not_in_program",
   "invalid_profile", "invalid_cid10", "cid_not_in_program", "invalid_validity", "invalid_quantity", "enroller_not_allowed",
-  "override_requires_pharmacist", "override_code_invalid", "too_many_requests", "invalid_file", "file_too_large",
+  "override_requires_pharmacist", "override_code_invalid", "invalid_file", "file_too_large",
   "ostomy_service_not_allowed_in_ubs", "ostomy_service_requires_cnes", "ostomy_responsible_not_linked", "expected_version_required",
   "device_model_inactive"
 ];
@@ -38,7 +38,10 @@ describe("SUPPLIES_ERRORS", () => {
       "a bolsa ainda não tem código SIGTAP válido nesta cidade: a entrega espera a revisão do catálogo ou a carga da SIGTAP"
     );
     expect(SUPPLIES_ERRORS.quota_exceeded).toBe("passa da cota do período: a entrega acima da cota pede a liberação do farmacêutico, com justificativa");
-    expect(SUPPLIES_ERRORS.too_many_requests).toBe("muitas tentativas com o código do farmacêutico: espere alguns minutos e tente de novo");
+    expect(OVERRIDE_RATE_LIMITED).toBe("muitas tentativas com o código do farmacêutico: espere alguns minutos e tente de novo");
+    expect(READ_RATE_LIMITED).toBe("muitas consultas seguidas: espere um minuto e tente de novo");
+    expect(SUPPLIES_ERRORS.too_many_requests).toBeUndefined();
+    for (const t of [ OVERRIDE_RATE_LIMITED, READ_RATE_LIMITED ]) expect(t.includes("_") || t.includes(" — ")).toBe(false);
     expect(Object.values(SUPPLIES_ERRORS).some((t) => t.includes(" — "))).toBe(false);
   });
   it("as duas frases dos interruptores", () => {
@@ -52,8 +55,17 @@ describe("suppliesError", () => {
     expect(suppliesError(e(422, { error: "override_code_invalid", path: "override.code" }))).toBe(SUPPLIES_ERRORS.override_code_invalid);
     expect(suppliesError(e(403, { error: "override_requires_pharmacist", path: "override.pharmacist_user_id" })))
       .toBe(SUPPLIES_ERRORS.override_requires_pharmacist);
-    expect(suppliesError(e(429, { error: "too_many_requests" }))).toBe(SUPPLIES_ERRORS.too_many_requests);
     expect(suppliesError(e(409, { error: "supply_enrollment_changed" }))).toBe(SUPPLIES_ERRORS.supply_enrollment_changed);
+  });
+  it("429 por rota: a retirada com código, a leitura nominal, e sem opção não é a frase do farmacêutico", () => {
+    const tooMany = e(429, { error: "too_many_requests" });
+    expect(suppliesError(tooMany, { override: true })).toBe(OVERRIDE_RATE_LIMITED);
+    expect(suppliesError(tooMany, { read: true })).toBe(READ_RATE_LIMITED);
+    expect(suppliesError(tooMany)).toBe(pharmacyError(tooMany));
+    expect(suppliesError(tooMany)).not.toBe(OVERRIDE_RATE_LIMITED);
+    expect(suppliesRefusals(tooMany, { override: true })[0].text).toBe(OVERRIDE_RATE_LIMITED);
+    expect(suppliesRefusals(tooMany, { read: true })[0].text).toBe(READ_RATE_LIMITED);
+    expect(suppliesRefusals(tooMany)[0].text).toBe(pharmacyError(tooMany));
   });
   it("feature_disabled de cada interruptor", () => {
     expect(suppliesError(e(403, { error: "feature_disabled", feature: "pharmacy_supplies" }))).toBe(SUPPLIES_DISABLED);

@@ -79,9 +79,9 @@ export function draftsFrom(views: SupplyProgramView[] | undefined, today: string
 // ─── Regras de formato ──────────────────────────────────────────────────────
 const WHOLE = /^\d+$/;
 const inRange = (raw: string, min: number, max: number): boolean => WHOLE.test(raw.trim()) && Number(raw.trim()) >= min && Number(raw.trim()) <= max;
-const VALIDITY_TEXT = "a validade é de 3 a 12 meses";
-const OVERRIDE_REASON_TEXT = "a justificativa tem de 10 a 500 caracteres";
-const OVERRIDE_QUOTA_TEXT = "a cota fixada é um número inteiro de 1 a 9999";
+export const VALIDITY_TEXT = "a validade é de 3 a 12 meses";
+export const OVERRIDE_REASON_TEXT = "a justificativa tem de 10 a 500 caracteres";
+export const OVERRIDE_QUOTA_TEXT = "a cota fixada é um número inteiro de 1 a 9999";
 
 export function programDraftProblems(d: SupplyProgramDraft, today: string): string[] {
   if (d.action === "close") return [];
@@ -98,7 +98,8 @@ export function programDraftProblems(d: SupplyProgramDraft, today: string): stri
   if (d.unitId === "") out.push("escolha a unidade de retirada preferida");
 
   if (d.validUntil !== null) {
-    if (!DATE.test(d.validUntil) || d.validUntil <= today) out.push(SUPPLIES_ERRORS.invalid_validity);
+    // O api aceita de hoje + 3 a hoje + 12 meses, nas duas pontas (draft_input.rb: `on >> 3 .. on >> 12`).
+    if (!DATE.test(d.validUntil) || d.validUntil < addMonths(today, 3) || d.validUntil > addMonths(today, 12)) out.push(SUPPLIES_ERRORS.invalid_validity);
   } else if (!inRange(d.months, 3, 12)) out.push(VALIDITY_TEXT);
 
   if (d.override) {

@@ -7,6 +7,8 @@ import {
   ruleProblems, rulesBody, supplyProgramsFinalizeError, supplyProgramsMissing, supplyProgramsPayload, type RuleDraft
 } from "./supplyPrograms";
 import { SUPPLIES_ERRORS, SUPPLY_PROGRAMS_DISABLED } from "./suppliesErrors";
+import * as supplies from "./supplies";
+import * as programs from "./supplyPrograms";
 
 const e = (status: number, body: unknown) => new ApiError(status, body, String(status));
 const complete = (o = {}) => ({ ...newProgramDraft("diabetes"), cid: "E11.9", insulin: "none" as const, applications: "0", measurements: "1", unitId: "u1", months: "3", ...o });
@@ -62,7 +64,7 @@ describe("linhas do rascunho", () => {
     });
     expect(b).toMatchObject({ action: "close", program: "ostomy", enrollmentId: "se2" });
     // reabrir não muda o que vai no corpo (N13)
-    expect(supplyProgramsPayload([ a ], "2026-11-27")).toEqual([ {
+    expect(supplyProgramsPayload([ a ], TODAY27S)).toEqual([ {
       action: "renew", program: "diabetes", enrollment_id: "se1", cid10: "E119", valid_until: "2027-02-26", preferred_unit_id: "u1",
       profile: { insulin_type: "nph", applications_per_day: 2, measurements_per_day: 3 },
       quota_overrides: [ { group: "lancet", quantity: 200 } ], override_reason: "paciente usa mais"
@@ -97,7 +99,14 @@ describe("programDraftProblems", () => {
     expect(programDraftProblems(complete({ months: "13" }), TODAY27S)).toEqual([ "a validade é de 3 a 12 meses" ]);
     expect(programDraftProblems(complete({ months: "1,5" }), TODAY27S)).toEqual([ "a validade é de 3 a 12 meses" ]);
     expect(programDraftProblems(complete({ months: "", validUntil: "2027-02-26" }), TODAY27S)).toEqual([]);
-    expect(programDraftProblems(complete({ validUntil: "2026-11-26" }), TODAY27S)).toEqual([ SUPPLIES_ERRORS.invalid_validity ]);
+    const vu = (validUntil: string) => programDraftProblems(complete({ validUntil }), TODAY27S);
+    expect(vu("2026-11-26")).toEqual([ SUPPLIES_ERRORS.invalid_validity ]);
+    expect(vu("2027-02-25")).toEqual([ SUPPLIES_ERRORS.invalid_validity ]);
+    expect(vu("2027-02-26")).toEqual([]);
+    expect(vu("2027-11-26")).toEqual([]);
+    expect(vu("2027-11-27")).toEqual([ SUPPLIES_ERRORS.invalid_validity ]);
+    expect(programDraftProblems(complete({ validUntil: "2027-02-28" }), "2026-11-30")).toEqual([]);
+    expect(programDraftProblems(complete({ validUntil: "2027-02-27" }), "2026-11-30")).toEqual([ SUPPLIES_ERRORS.invalid_validity ]);
   });
   it("cota fixada: justificativa de 10 a 500 e valores inteiros de 1 a 9999", () => {
     const o = { override: true, overrideQuotas: { lancet: "200" }, overrideReason: "paciente usa mais" };
@@ -152,6 +161,7 @@ describe("supplyProgramsFinalizeError", () => {
     expect(supplyProgramsFinalizeError(e(422, { error: "invalid_request", path: "subjective" }))).toBeNull();
     expect(supplyProgramsFinalizeError(e(500, { error: "boom" }))).toBeNull();
     expect(supplyProgramsFinalizeError(new Error("x"))).toBeNull();
+    expect(supplyProgramsFinalizeError(e(429, { error: "too_many_requests" }))).toBeNull();
   });
 });
 
@@ -201,5 +211,25 @@ describe("regras de cota", () => {
         period_days: 30, cap: 150 },
       { group: "lancet", profile_match: {}, kind: "fixed", quantity: 100, factor_field: null, period_days: 30, cap: null }
     ]);
+  });
+});
+
+describe("guarda das frases de tela (sem sublinhado, sem ' — ')", () => {
+  it("toda constante de frase exportada e toda frase que as funções devolvem", () => {
+    const bad = complete({ cid: "", insulin: "", applications: "x", unitId: "", months: "1", override: true, overrideReason: "", overrideQuotas: {} });
+    const ruleBad = { ...EMPTY_RULE("diabetes"), group: "" as const, periodDays: "0", quantity: "", factorField: "measurements_per_day" as const, cap: "5" };
+    const ruleBad2 = { ...ruleBad, kind: "per_prescription" as const, factorField: "" as const, quantity: "3", cap: "0" };
+    const constants = ([ ...Object.values(supplies), ...Object.values(programs) ] as unknown[]).filter((v): v is string => typeof v === "string");
+    const phrases = [
+      ...constants, ...programDraftProblems(bad, TODAY27S), ...programDraftProblems({ ...bad, program: "ostomy" }, TODAY27S),
+      ...ruleProblems(ruleBad, "diabetes"), ...ruleProblems(ruleBad2, "diabetes"), ...ruleProblems(ruleBad2, "ostomy"),
+      supplies.serialProblem("") ?? "", supplies.serialProblem("a b") ?? "", supplies.policeReportProblem("") ?? "", supplies.policeReportProblem("a b") ?? ""
+    ].filter((t) => t.length > 12 && !/^[a-z]+[A-Z]/.test(t));
+    expect(phrases.length).toBeGreaterThan(20);
+    for (const t of phrases) {
+      if (/^[a-z0-9]+_[a-z_0-9]+$/.test(t) && !t.includes(" ")) continue;
+      expect(t.includes(" — "), t).toBe(false);
+      expect(t.includes("_"), t).toBe(false);
+    }
   });
 });

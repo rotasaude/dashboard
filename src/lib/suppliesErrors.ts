@@ -7,6 +7,18 @@ import { pharmacyError, pharmacyRefusals, type Refusal } from "./pharmacy";
 export const SUPPLIES_DISABLED = "os insumos na farmácia estão desligados nesta cidade";
 export const SUPPLY_PROGRAMS_DISABLED = "os programas de insumos estão desligados nesta cidade";
 
+// Q36: o 429 `too_many_requests` depende da rota, nunca só do status. Aqui não há frase para ele; quem sabe a rota passa a opção.
+// Retirada com `override.code` (10 em 3 minutos):
+export const OVERRIDE_RATE_LIMITED = "muitas tentativas com o código do farmacêutico: espere alguns minutos e tente de novo";
+// Leitura nominal das inscrições da farmácia e dos empréstimos (30 por minuto):
+export const READ_RATE_LIMITED = "muitas consultas seguidas: espere um minuto e tente de novo";
+export type SuppliesErrorOptions = { override?: boolean; read?: boolean };
+function rateLimited(code: string | undefined, o: SuppliesErrorOptions | undefined): string | null {
+  if (code !== "too_many_requests") return null;
+  if (o?.override) return OVERRIDE_RATE_LIMITED;
+  return o?.read ? READ_RATE_LIMITED : null;
+}
+
 // B5 (Q24): `override_code_invalid` é 422 (path `override.code`), `override_requires_pharmacist` é 403 e o teto de 10 tentativas em 3 minutos
 // é 429 `too_many_requests`; o dashboard casa pelo código, nunca pelo status.
 export const SUPPLIES_ERRORS: Record<string, string> = {
@@ -35,7 +47,6 @@ export const SUPPLIES_ERRORS: Record<string, string> = {
   enroller_not_allowed: "só médico (CBO 225) ou enfermeiro (CBO 2235) inscreve no programa",
   override_requires_pharmacist: "a entrega acima da cota pede a liberação de um farmacêutico deste local",
   override_code_invalid: "o código do farmacêutico não confere: peça o código atual do autenticador",
-  too_many_requests: "muitas tentativas com o código do farmacêutico: espere alguns minutos e tente de novo",
   invalid_file: "o arquivo não pôde ser lido: confira se é o CSV UTF-8 da planilha padrão",
   file_too_large: "o arquivo passa de 2 MB: divida a planilha",
   ostomy_service_not_allowed_in_ubs: "UBS não é ponto de atenção à pessoa estomizada",
@@ -56,16 +67,20 @@ function supplyFeatureText(err: unknown): string | null {
 }
 
 // A tabela daqui primeiro; o interruptor do módulo; o resto é o `pharmacyError`.
-export function suppliesError(err: unknown): string {
+export function suppliesError(err: unknown, o?: SuppliesErrorOptions): string {
   const code = errorCode(err);
+  const rate = rateLimited(code, o);
+  if (rate !== null) return rate;
   if (has(code)) return SUPPLIES_ERRORS[code];
   return supplyFeatureText(err) ?? pharmacyError(err);
 }
 
 // Como `pharmacyRefusals`, com a tabela daqui primeiro (cada problema pelo próprio código) e o interruptor do módulo na recusa do topo.
-export function suppliesRefusals(err: unknown): Refusal[] {
+export function suppliesRefusals(err: unknown, o?: SuppliesErrorOptions): Refusal[] {
   const feature = supplyFeatureText(err);
   return pharmacyRefusals(err).map((r) => {
+    const rate = rateLimited(r.code, o);
+    if (rate !== null) return { ...r, text: rate };
     if (has(r.code)) return { ...r, text: SUPPLIES_ERRORS[r.code] };
     if (feature !== null && r.code === "feature_disabled") return { ...r, text: feature };
     return r;
