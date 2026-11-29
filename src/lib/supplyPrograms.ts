@@ -174,9 +174,31 @@ export function supplyProgramsFinalizeError(err: unknown): string | null {
 }
 
 // ─── Regras de cota (api: SupplyPrograms::SaveRules) ────────────────────────
+// A1/A17: copia a lista do api (app/services/supplies/catalog.rb:12, `PROGRAM_GROUPS`); o `other` não pertence a nenhum programa.
 export const PROGRAM_GROUPS: Record<SupplyProgram, SupplyGroup[]> = {
   diabetes: [ "glucose_strip", "lancet", "insulin_syringe", "pen_needle" ], ostomy: [ "ostomy_bag", "ostomy_accessory" ]
 };
+
+// Até 100 regras por conjunto (catalog.rb `MAX_RULES`; save_rules.rb: acima disso `invalid_request` path `rules`).
+export const MAX_RULES = 100;
+export const RULES_MAX_TEXT = `o conjunto tem no máximo ${MAX_RULES} regras`;
+export const ruleSetProblem = (count: number): string | null => (count > MAX_RULES ? RULES_MAX_TEXT : null);
+
+// Chaves e valores do `profile_match` por programa (api: SupplyPrograms::Profile::KEYS e `valid?`; save_rules.rb `valid_match?`).
+export const INSULIN_TYPES: InsulinType[] = [ "nph", "regular", "analog", "none" ];
+export const STOMA_TYPES: StomaType[] = [ "colostomy", "ileostomy", "urostomy", "other" ];
+const MATCH_KEYS: Record<SupplyProgram, string[]> = { diabetes: [ "insulin_type", "applications_per_day", "measurements_per_day" ], ostomy: [ "stoma_type" ] };
+export const PROFILE_MATCH_TEXT = "confira para quem a regra vale: só tipos da lista do programa";
+
+function matchValueOk(key: string, value: string): boolean {
+  if (key === "insulin_type") return (INSULIN_TYPES as string[]).includes(value);
+  if (key === "stoma_type") return (STOMA_TYPES as string[]).includes(value);
+  return inRange(value, 0, 10);
+}
+
+// Lista vazia vale como "todos" (o `rulesBody` a tira do corpo).
+const matchProblem = (r: RuleDraft, program: SupplyProgram): boolean =>
+  Object.entries(r.profileMatch).some(([ key, values ]) => values.length > 0 && (!MATCH_KEYS[program].includes(key) || !values.every((v) => matchValueOk(key, v))));
 
 export type RuleDraft = {
   key: string; group: SupplyGroup | ""; kind: "fixed" | "per_prescription"; quantity: string; factorField: "" | "measurements_per_day" | "applications_per_day";
@@ -203,6 +225,7 @@ export function ruleProblems(r: RuleDraft, program: SupplyProgram): string[] {
     if (!BLANK(r.quantity)) out.push("a regra pela prescrição não tem quantidade fixa");
     if (!BLANK(r.cap) && !inRange(r.cap, 1, 9999)) out.push("o teto é um número inteiro de 1 a 9999");
   }
+  if (matchProblem(r, program)) out.push(PROFILE_MATCH_TEXT);
   return out;
 }
 

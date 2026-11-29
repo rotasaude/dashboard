@@ -12,6 +12,9 @@ import { PharmacyGate } from "./pharmacy/PharmacyGate";
 import { LocationsPanel } from "./pharmacy/LocationsPanel";
 import { StaffPanel } from "./pharmacy/StaffPanel";
 import { SettingsPanel } from "./pharmacy/SettingsPanel";
+import { QuotaRulesPanel } from "./pharmacy/QuotaRulesPanel";
+import { DeviceModelsPanel } from "./pharmacy/DeviceModelsPanel";
+import { canUseSupplyPrograms } from "../lib/supplies";
 
 const UNITS_KEY = "pharmacyUnits";
 const MEMBERSHIPS_KEY = "pharmacyMemberships";
@@ -51,6 +54,9 @@ function Body({ onGoToSecurity }: { onGoToSecurity?(): void }) {
       )}
       {/* Os prazos são da farmácia: admin/settings exige `pharmacy` (sem o skip do StockGate). Com só vector_control, ficam fora. */}
       {canUsePharmacy(user) && <SettingsPanel onGoToSecurity={onGoToSecurity} />}
+      {/* Módulo 27 insumos (Task 11): regras de cota e modelos de aparelho; o api exige o `pharmacy_supplies`, a tela põe tudo atrás do `supply_programs` (N8). */}
+      {canUseSupplyPrograms(user) && <QuotaRulesPanel onGoToSecurity={onGoToSecurity} />}
+      {canUseSupplyPrograms(user) && <DeviceModelsPanel onGoToSecurity={onGoToSecurity} />}
     </div>
   );
 }

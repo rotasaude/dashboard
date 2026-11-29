@@ -3,8 +3,8 @@ import { ApiError, type SupplyProgramView } from "./api";
 import { TODAY27S, enrollmentDetail, supplyUser } from "../test/suppliesFixtures";
 import { sessionWith } from "../test/campaignFixtures";
 import {
-  DIABETES_CID, EMPTY_RULE, MAX_PROGRAM_LINES, OSTOMY_CID, PROGRAM_GROUPS, canEnrollSupplies, draftsFrom, newProgramDraft, normalizeCid, programDraftProblems,
-  ruleProblems, rulesBody, supplyProgramsFinalizeError, supplyProgramsMissing, supplyProgramsPayload, type RuleDraft
+  DIABETES_CID, EMPTY_RULE, MAX_PROGRAM_LINES, MAX_RULES, OSTOMY_CID, PROGRAM_GROUPS, canEnrollSupplies, draftsFrom, newProgramDraft, normalizeCid, programDraftProblems,
+  ruleProblems, ruleSetProblem, rulesBody, supplyProgramsFinalizeError, supplyProgramsMissing, supplyProgramsPayload, type RuleDraft
 } from "./supplyPrograms";
 import { SUPPLIES_ERRORS, SUPPLY_PROGRAMS_DISABLED } from "./suppliesErrors";
 import * as supplies from "./supplies";
@@ -200,6 +200,24 @@ describe("regras de cota", () => {
   it("o período de 1 a 365 dias", () => {
     for (const bad of [ "0", "366", "", "7,5" ]) expect(ruleProblems(rule({ periodDays: bad }), "diabetes")).toEqual([ "o período é de 1 a 365 dias" ]);
     expect(ruleProblems(rule({ periodDays: "365" }), "diabetes")).toEqual([]);
+  });
+  // Task 11 (parqueado da Task 2): o api confere as chaves do perfil do programa e os valores (save_rules.rb valid_match?, profile.rb KEYS/valid?).
+  it("profileMatch: só chaves do programa e valores da lista; lista vazia é 'todos'", () => {
+    const WHO = "confira para quem a regra vale: só tipos da lista do programa";
+    expect(ruleProblems(rule({ profileMatch: { insulin_type: [ "nph", "regular", "analog", "none" ] } }), "diabetes")).toEqual([]);
+    expect(ruleProblems(rule({ profileMatch: { insulin_type: [] } }), "diabetes")).toEqual([]);
+    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ "0", "10" ] } }), "diabetes")).toEqual([]);
+    expect(ruleProblems(rule({ profileMatch: { insulin_type: [ "novo" ] } }), "diabetes")).toEqual([ WHO ]);
+    expect(ruleProblems(rule({ profileMatch: { measurements_per_day: [ "11" ] } }), "diabetes")).toEqual([ WHO ]);
+    expect(ruleProblems(rule({ profileMatch: { stoma_type: [ "colostomy" ] } }), "diabetes")).toEqual([ WHO ]);
+    expect(ruleProblems(rule({ group: "ostomy_bag", quantity: "60", profileMatch: { stoma_type: [ "colostomy", "other" ] } }), "ostomy")).toEqual([]);
+    expect(ruleProblems(rule({ group: "ostomy_bag", quantity: "60", profileMatch: { insulin_type: [ "nph" ] } }), "ostomy")).toEqual([ WHO ]);
+    expect(ruleProblems(rule({ group: "ostomy_bag", quantity: "60", profileMatch: { stoma_type: [ "bolsa" ] } }), "ostomy")).toEqual([ WHO ]);
+  });
+  it("o conjunto tem no máximo 100 regras (Supplies::Catalog::MAX_RULES)", () => {
+    expect(MAX_RULES).toBe(100);
+    expect(ruleSetProblem(100)).toBeNull();
+    expect(ruleSetProblem(101)).toBe("o conjunto tem no máximo 100 regras");
   });
   it("rulesBody: na ordem da tela, com números e sem os campos vazios", () => {
     const body = rulesBody([
