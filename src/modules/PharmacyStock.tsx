@@ -8,6 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { listPositions, type LotBalance, type PharmacyLocation, type StockPosition } from "../lib/api";
 import { fmtDay } from "../lib/exams";
+import { groupLabel } from "../lib/supplies";
 import {
   PH_POSITIONS_KEY, STATIC_QUERY, fmtQuantity, isVectorLocation, itemKey, locationRoles, pharmacyError, sortPositions
 } from "../lib/pharmacy";
@@ -112,7 +113,7 @@ function Body({ location }: { location: PharmacyLocation }) {
         <DataTable<StockPosition>
           cols={[
             { label: "Local", w: "1fr", render: (p) => p.location.name },
-            { label: itemWord, w: "1.6fr", card: "title", render: (p) => p.item.name },
+            { label: itemWord, w: "1.6fr", card: "title", render: (p) => p.item.supply_catalog_item_id && p.item.group ? <span style={row}>{p.item.name}<Tag tone="info">{groupLabel(p.item.group)}</Tag></span> : p.item.name },
             { label: "Saldo", w: "0.8fr", align: "right", render: (p) => <span className="mono">{withUnit(p.balance, p)}</span> },
             { label: "Mínimo", w: "0.8fr", align: "right", render: (p) => <span className="mono">{withUnit(p.minimum, p)}</span> },
             { label: "Situação", w: "1fr", card: "pair", render: (p) => (

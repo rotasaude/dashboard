@@ -9,6 +9,7 @@ import { ApiError } from "../lib/api";
 import { PharmacyStock } from "./PharmacyStock";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { AMOXI, CENTRAL, CLONA, UBS_FARM, lotBalance, phUser, position, stockLot } from "../test/pharmacyFixtures";
+import { STRIP } from "../test/suppliesFixtures";
 import { VC_FEATURES, VC_LOCATION, VECTOR_ITEM } from "../test/vectorControlFixtures";
 
 afterEach(cleanup);
@@ -40,6 +41,19 @@ describe("PharmacyStock", () => {
     fireEvent.click(screen.getByLabelText("Abaixo do mínimo"));
     fireEvent.click(screen.getByRole("button", { name: "Filtrar" }));
     await waitFor(() => expect(mocked(api.listPositions)).toHaveBeenLastCalledWith({ locationId: "l2", q: "amox", expiring: undefined, belowMinimum: true, before: null }));
+  });
+
+  it("módulo 27 insumos: o lote de insumo aparece na posição com o rótulo do grupo; o medicamento não leva rótulo", async () => {
+    const lot = stockLot({ id: "lotS", item: STRIP, lot_number: "TR2611", expires_on: "2027-06-30" });
+    mocked(api.listPositions).mockResolvedValue({ positions: [ position(),
+      position({ item: STRIP, lots: [ lotBalance({ lot, balance: "200", expiring_soon: false }) ], balance: "200", minimum: "100", below_minimum: false, expiring_soon: false }) ], next_before: null });
+    renderWithProviders(<PharmacyStock />);
+    const strip = await screen.findByRole("row", { name: /Tira reagente para glicemia capilar/ });
+    expect(within(strip).getByText("tira de glicemia")).not.toBeNull();
+    expect(strip.textContent).toContain("200 unidade");
+    expect(within(await screen.findByRole("row", { name: /Amoxicilina 500 mg cápsula/ })).queryByText("tira de glicemia")).toBeNull();
+    fireEvent.click(within(strip).getByRole("button", { name: "Lotes de Tira reagente para glicemia capilar" }));
+    expect((await screen.findByRole("region", { name: "Lotes de Tira reagente para glicemia capilar" })).textContent).toContain("TR2611");
   });
 
   it("central: todos os locais sem location_id", async () => {
