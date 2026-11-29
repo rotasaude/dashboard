@@ -89,7 +89,7 @@ describe("SupplyEnrollmentImport", () => {
     const big = new File([ SUPPLY_IMPORT_HEADER ], "pacientes.csv");
     Object.defineProperty(big, "size", { value: 2 * 1024 * 1024 + 1 });
     await pick(big);
-    expect(await screen.findByText("o arquivo passa de 2 MB: divida a planilha")).not.toBeNull();
+    expect(await screen.findByText("o arquivo passa de 2 MB ou de 5.000 linhas: divida a planilha")).not.toBeNull();
     await pick(new File([ `${SUPPLY_IMPORT_HEADER.replace(/;/g, ",")}\r\n${ROW}` ], "pacientes.csv"));
     expect(await screen.findByText("o cabeçalho não é o da planilha padrão: baixe o modelo e copie as colunas na mesma ordem")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "enviar e conferir" })).toBeNull();

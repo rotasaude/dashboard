@@ -1,5 +1,5 @@
 // Módulo 27 insumos, Task 11: "Regras de cota" e "Modelos de aparelho" em "Locais e configurações". As regras vão como um conjunto, com
-// expected_version e step-up; a recusa `rules[i].campo` vai à linha; o 409 relê uma vez e mantém o digitado. O modelo só aceita tira
+// expected_version e step-up; a recusa `rules[i].campo` vai à linha; o 409: a frase, UMA releitura; o rascunho é ressemeado com o relido (as edições caem) e a frase fica até a próxima edição; o PUT/PATCH leva sempre a versão da semeadura. O modelo só aceita tira
 // `glucose_strip`. O código do step-up e o corpo não ficam no cache de mutações nem no storage.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";

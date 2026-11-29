@@ -433,4 +433,22 @@ describe("ConsultationEditor — Programas de insumos (módulo 27)", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("salvo às 10:00"));
     expect(screen.queryByRole("region", { name: "Programas de insumos" })).toBeNull();
   });
+
+  it("M13: a seção some no meio do rascunho (sessão sem o recurso): o aviso e o \"Remover o bloco\" aparecem, e a remoção manda []", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const lines = consultation({ supply_programs: [ { ...OPEN_DIABETES, quotas: [ STRIP_QUOTA ] } as SupplyProgramView ] });
+    const el = (sectionOn: boolean) => (
+      <ConsultationEditor consultation={lines} record={record()} options={options()} unit={unit} units={units}
+        supplyPrograms={sectionOn ? { patientId: "pa1" } : undefined} autosaveDelayMs={0} searchDelayMs={0} onFinalized={vi.fn()} onLocked={vi.fn()} />
+    );
+    const { rerender } = render(el(true), { wrapper });
+    await within(section()).findByRole("group", { name: "Diabetes" });
+    expect(screen.queryByText(OFF_TEXT)).toBeNull();
+    rerender(el(false));
+    const region = await screen.findByRole("region", { name: "Programas de insumos" });
+    expect(within(region).getByText(OFF_TEXT)).not.toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "Remover o bloco" }));
+    await waitFor(() => expect(lastBody().supply_programs).toEqual([]));
+  });
 });

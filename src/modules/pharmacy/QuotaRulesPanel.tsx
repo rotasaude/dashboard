@@ -3,8 +3,8 @@
 // preenche. A ordem é a prioridade (a primeira que casa com o perfil vale), então a tela tem "subir" e "descer". O conjunto grava junto, com
 // o `expected_version` da leitura e o step-up. O api é a fonte: tudo é conferido aqui antes (recusar, nunca cortar) e de novo lá, e a recusa
 // `rules[i].campo` volta para a linha i.
-// 409 `supply_quota_rules_changed`: a frase, UMA releitura (a versão e as regras do api), e o que foi digitado fica; quem salva de novo manda
-// a versão relida. O código do step-up só vive no SensitiveAction (estado local, limpo antes da chamada): a escrita chama o api direto, sem
+// 409 `supply_quota_rules_changed`: a frase, UMA releitura; o rascunho é ressemeado com o relido (as edições caem) e a frase fica até a próxima
+// edição; o PUT leva sempre a versão da semeadura. O código do step-up só vive no SensitiveAction (estado local, limpo antes da chamada): a escrita chama o api direto, sem
 // `useMutation`, então nada disso entra no cache de mutações.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -79,6 +79,7 @@ function RulesEditor({ program, current, onDirty, onGoToSecurity }: {
   const [ base, setBase ] = useState<SupplyQuotaRuleSet>(current);
   const [ list, setList ] = useState<RuleDraft[]>(() => draftsOf(current));
   const [ conflict, setConflict ] = useState(false);
+  const baseVersion = useRef(base.version); baseVersion.current = base.version;  // a versão da base vigente, para o 409 tardio não marcar conflito numa base já ressemeada
   const dirty = signature(list) !== signature(draftsOf(base));
   const [ rowErrors, setRowErrors ] = useState<Record<string, string[]>>({});
   const [ error, setError ] = useState<string | null>(null);
@@ -131,11 +132,12 @@ function RulesEditor({ program, current, onDirty, onGoToSecurity }: {
     if (inFlight.current) return;
     inFlight.current = true;
     const sent = list;
+    const sentVersion = base.version;
     try {
       saved.current = await putSupplyQuotaRules(program, rulesBody(sent), base.version);
     } catch (err) {
       if (errorCode(err) === "supply_quota_rules_changed") {
-        setConfirming(false); setError(suppliesError(err)); setConflict(true);
+        setConfirming(false); setError(suppliesError(err)); setConflict(baseVersion.current === sentVersion);
         void queryClient.invalidateQueries({ queryKey: [ QUOTA_RULES_KEY, program ] });
       } else {
         const found: Record<string, string[]> = {};

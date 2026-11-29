@@ -326,7 +326,7 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
       )}
       {/* B2: sem a seção (interruptor desligado ou sem permissão), o bloco gravado ainda pode travar o rascunho: a remoção fica à mão
           de saída, sem esperar o 403; as linhas ocultas não entram no "o que falta" (quem decide é o api). */}
-      {hiddenSupply && ((draft.supplyPrograms ?? []).length > 0 || supplyIssue?.off) && (
+      {supplyKey && !props.supplyPrograms && ((draft.supplyPrograms ?? []).length > 0 || supplyIssue?.off) && (
         <section aria-label="Programas de insumos" style={box}>
           <SupplyProgramsOffNotice onRemove={() => set({ supplyPrograms: [] })} />
           {supplyIssue && !supplyIssue.off && <SupplyIssueText issue={supplyIssue} />}

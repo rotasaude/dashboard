@@ -18,7 +18,7 @@ const SUPPLY_CSV: CsvRules = {
   texts: {
     missing: "escolha a planilha (.csv)",
     notCsv: "a planilha é um arquivo .csv separado por ponto e vírgula: salve como CSV UTF-8",
-    tooLarge: "o arquivo passa de 2 MB: divida a planilha",
+    tooLarge: "o arquivo passa de 2 MB ou de 5.000 linhas: divida a planilha",
     badHeader: "o cabeçalho não é o da planilha padrão: baixe o modelo e copie as colunas na mesma ordem"
   }
 };

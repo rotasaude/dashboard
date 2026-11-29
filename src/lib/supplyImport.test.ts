@@ -29,7 +29,7 @@ describe("supplyImport", () => {
   it.each([
     [ "sem arquivo", null, "escolha a planilha (.csv)" ],
     [ ".xlsx", sized("pacientes.xlsx", 100), "a planilha é um arquivo .csv separado por ponto e vírgula: salve como CSV UTF-8" ],
-    [ "2 MB + 1", sized("pacientes.csv", 2 * 1024 * 1024 + 1), "o arquivo passa de 2 MB: divida a planilha" ],
+    [ "2 MB + 1", sized("pacientes.csv", 2 * 1024 * 1024 + 1), "o arquivo passa de 2 MB ou de 5.000 linhas: divida a planilha" ],
     [ "PACIENTES.CSV com exatamente 2 MB", sized("PACIENTES.CSV", 2 * 1024 * 1024), null ]
   ])("fileProblem: %s", (_name, file, expected) => {
     expect(fileProblem(file)).toBe(expected);

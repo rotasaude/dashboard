@@ -21,6 +21,9 @@ function rateLimited(code: string | undefined, o: SuppliesErrorOptions | undefin
 
 // B5 (Q24): `override_code_invalid` é 422 (path `override.code`), `override_requires_pharmacist` é 403 e o teto de 10 tentativas em 3 minutos
 // é 429 `too_many_requests`; o dashboard casa pelo código, nunca pelo status.
+// As frases de formato do comodato (a tela confere antes; o api confere de novo e a corrida cai aqui).
+export const SERIAL_FORMAT_TEXT = "número de série: até 40 letras, números, ponto, barra ou hífen";
+export const POLICE_REPORT_FORMAT_TEXT = "boletim de ocorrência: até 40 letras, números, ponto, barra ou hífen";
 export const SUPPLIES_ERRORS: Record<string, string> = {
   quota_exceeded: "passa da cota do período: a entrega acima da cota pede a liberação do farmacêutico, com justificativa",
   ostomy_return_not_allowed: "bolsa de estomia entregue não é devolvida",
@@ -37,6 +40,8 @@ export const SUPPLIES_ERRORS: Record<string, string> = {
   device_model_changed: "o modelo foi salvo por outra pessoa: ele foi relido; confira antes de salvar",
   supply_enrollment_import_changed: "a importação mudou enquanto a tela estava aberta: ela foi relida; confira e repita",
   serial_in_use: "este número de série já está emprestado a outro paciente",
+  invalid_serial: SERIAL_FORMAT_TEXT,
+  invalid_police_report: POLICE_REPORT_FORMAT_TEXT,
   term_required: "marque o termo de comodato assinado pelo paciente",
   item_not_in_program: "este material não está na cota da inscrição",
   invalid_profile: "confira o perfil: tipo de insulina, aplicações e medições por dia (0 a 10)",
@@ -48,7 +53,7 @@ export const SUPPLIES_ERRORS: Record<string, string> = {
   override_requires_pharmacist: "a entrega acima da cota pede a liberação de um farmacêutico deste local",
   override_code_invalid: "o código do farmacêutico não confere: peça o código atual do autenticador",
   invalid_file: "o arquivo não pôde ser lido: confira se é o CSV UTF-8 da planilha padrão",
-  file_too_large: "o arquivo passa de 2 MB: divida a planilha",
+  file_too_large: "o arquivo passa de 2 MB ou de 5.000 linhas: divida a planilha",
   ostomy_service_not_allowed_in_ubs: "UBS não é ponto de atenção à pessoa estomizada",
   ostomy_service_requires_cnes: "o ponto de estomia precisa do CNES da unidade",
   ostomy_responsible_not_linked: "o responsável precisa ter vínculo ativo nesta unidade",

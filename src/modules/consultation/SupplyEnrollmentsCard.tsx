@@ -45,7 +45,7 @@ export function SupplyEnrollmentsCard({ patientId }: { patientId: string }) {
           <span style={muted}>{[ `válida até ${fmtDay(e.valid_until)}`, e.preferred_unit?.name ].filter(Boolean).join(" · ")}</span>
           {e.quotas.length > 0 && (
             <ul aria-label={`cota de ${programLabel(e.program)}`} style={list}>
-              {e.quotas.map((q) => <li key={q.rule_id}>{quotaLine(q)}</li>)}
+              {e.quotas.map((q) => <li key={q.group}>{quotaLine(q)}</li>)}
             </ul>
           )}
         </div>

@@ -11,6 +11,7 @@ import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } fr
 import { alert, checkLabel, fieldLabel, row } from "../exams/styles";
 
 export const TERM_LABEL = "Termo de comodato assinado pelo paciente";
+export const SERIAL_IN_USE_REPLACE = "este número de série já está em comodato: confira o número do aparelho novo";
 export const PICK_MODEL = "escolha o modelo do aparelho";
 
 export type DeviceLoanTarget = { kind: "lend"; patientId: string } | { kind: "replace"; loan: DeviceLoan };
@@ -49,7 +50,10 @@ export function DeviceLoanForm({ target, location, onDone, onStale, onCancel }: 
     if (refusals.some((r) => r.code === "device_loan_changed")) { onStale(); return; }
     const out: Refused = { fields: {}, general: [] };
     refusals.forEach((r, n) => {
-      if (r.path === "serial_number") out.fields.serial_number = serialProblem(serial) ?? r.text;
+      if (r.path === "serial_number") {
+        // Na troca o aparelho em uso é o que já está com o paciente: a frase manda conferir o número do aparelho novo.
+        out.fields.serial_number = serialProblem(serial) ?? (replacing && r.code === "serial_in_use" ? SERIAL_IN_USE_REPLACE : r.text);
+      }
       else if (r.path === "device_model_id" || r.path === "term_accepted") out.fields[r.path] = r.text;
       else out.general.push({ key: `${n}-${r.path}-${r.code}`, text: r.text });
     });

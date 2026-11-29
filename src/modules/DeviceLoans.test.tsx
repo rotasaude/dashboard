@@ -14,6 +14,7 @@ import { CENTRAL, UBS_FARM } from "../test/pharmacyFixtures";
 import { TODAY27S, deviceLoan, deviceModel, supplyUser } from "../test/suppliesFixtures";
 import { PHARMACY_NO_ROLE } from "../lib/pharmacy";
 import { SUPPLIES_ERRORS } from "../lib/suppliesErrors";
+import { SERIAL_IN_USE_REPLACE } from "./supplies/DeviceLoanForm";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -197,5 +198,52 @@ describe("DeviceLoans", () => {
     await waitFor(() => expect(api.listDeviceLoans).toHaveBeenCalledTimes(2));
     expect(api.replaceDeviceLoan).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText("Número de série")).toBeNull();
+  });
+
+  it("serial_in_use na troca: a frase da troca no campo da série; no empréstimo novo segue a frase de empréstimo", async () => {
+    mocked(api.replaceDeviceLoan).mockRejectedValue(refusal(409, "serial_in_use", "serial_number"));
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Trocar" }));
+    await screen.findByRole("option", { name: "Leitor Libre 2" });
+    text("Modelo", "m2"); text("Número de série", "LB-77"); fireEvent.click(screen.getByLabelText(TERM));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar troca" }));
+    await waitFor(() => expect(screen.getByLabelText("Número de série").getAttribute("aria-describedby")).toBeTruthy());
+    const id = screen.getByLabelText("Número de série").getAttribute("aria-describedby")!;
+    expect(document.getElementById(id)?.textContent).toBe("este número de série já está em comodato: confira o número do aparelho novo");
+    expect(SERIAL_IN_USE_REPLACE).toBe("este número de série já está em comodato: confira o número do aparelho novo");
+    expect(SUPPLIES_ERRORS.serial_in_use).toBe("este número de série já está emprestado a outro paciente");
+    expect(api.replaceDeviceLoan).toHaveBeenCalledTimes(1);
+  });
+
+  it("duplo clique em emprestar, trocar e perda: um pedido só", async () => {
+    const never = () => new Promise<never>(() => {});
+    mocked(api.createDeviceLoan).mockImplementation(never);
+    setup();
+    await openLendForm();
+    fillLend(); fireEvent.click(screen.getByLabelText(TERM));
+    const lend = screen.getByRole("button", { name: "Registrar empréstimo" });
+    fireEvent.click(lend); fireEvent.click(lend);
+    await waitFor(() => expect(api.createDeviceLoan).toHaveBeenCalledTimes(1));
+    cleanup();
+    mocked(api.replaceDeviceLoan).mockImplementation(never);
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Trocar" }));
+    await screen.findByRole("option", { name: "Leitor Libre 2" });
+    text("Modelo", "m2"); text("Número de série", "LB-77"); fireEvent.click(screen.getByLabelText(TERM));
+    const swap = screen.getByRole("button", { name: "Confirmar troca" });
+    fireEvent.click(swap); fireEvent.click(swap);
+    await waitFor(() => expect(api.replaceDeviceLoan).toHaveBeenCalledTimes(1));
+    cleanup();
+    mocked(api.reportDeviceLoanLost).mockImplementation(never);
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Registrar perda" }));
+    text("Número do boletim de ocorrência", "BO-1");
+    const lost = screen.getByRole("button", { name: "Confirmar perda" });
+    fireEvent.click(lost); fireEvent.click(lost);
+    await waitFor(() => expect(api.reportDeviceLoanLost).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.reportDeviceLoanLost).toHaveBeenCalledTimes(1);
+    expect(api.replaceDeviceLoan).toHaveBeenCalledTimes(1);
+    expect(api.createDeviceLoan).toHaveBeenCalledTimes(1);
   });
 });

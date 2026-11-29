@@ -2,8 +2,8 @@
 // "Modelos de aparelho" (módulo 27 insumos, Task 11; contrato §5; Q12): os modelos de glicosímetro e leitor do comodato, ativos e inativos.
 // Nome 3–120, tipo, fornecedor até 120 e a tira compatível, que o api exige do grupo `glucose_strip` (DeviceModels::Save#strip?): a busca do
 // `ItemSearch kind="supply"` não filtra por grupo, então a tela só aceita na escolha o que é tira (A17). Criar e editar passam pelo step-up;
-// a edição manda o `expected_version` e só as chaves que mudaram (o api só muda as enviadas). 409 `device_model_changed`: a frase, UMA releitura,
-// o formulário e o digitado ficam, e quem salva de novo manda a versão relida. A escrita chama o api direto (sem `useMutation`).
+// a edição manda o `expected_version` e só as chaves que mudaram (o api só muda as enviadas). 409 `device_model_changed`: a frase, UMA releitura;
+// o formulário é ressemeado com o relido (as edições caem) e a frase fica até a próxima edição; o PATCH leva sempre a versão da semeadura. A escrita chama o api direto (sem `useMutation`).
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createDeviceModel, errorCode, listAdminDeviceModels, updateDeviceModel } from "../../lib/api";
@@ -51,7 +51,7 @@ export function DeviceModelsPanel({ onGoToSecurity }: { onGoToSecurity?(): void 
     setStale(phrase);
     try {
       const list = await queryClient.fetchQuery({ queryKey: [ DEVICE_MODELS_KEY, "admin" ], queryFn: listAdminDeviceModels, staleTime: 0 });
-      setEditor(list.find((m) => m.id === id) ?? null);
+      setEditor((cur) => (cur && cur !== "new" && cur.id === id ? list.find((m) => m.id === id) ?? null : cur));
     } catch { /* a releitura falhou: a frase fica e o formulário segue */ }
   }
 
