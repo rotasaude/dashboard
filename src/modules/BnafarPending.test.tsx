@@ -241,6 +241,16 @@ describe("Pendências do envio à BNAFAR (27b)", () => {
     expect(within(sec).getAllByText(bnafarErrorText("product_without_code")).length).toBeGreaterThan(0);
   });
 
+  it("item_key de insumo com catmat_code: sem botão do vetor; o rótulo neutro dentro da linha, não só no título", async () => {
+    mocked(api.listBnafarPendencies).mockResolvedValue(page([ item({ code: "product_without_code", item_key: "supply:sc1", fields: [ "catmat_code" ] }) ]));
+    renderWithProviders(<BnafarPending {...nav()} />);
+    const sec = await screen.findByRole("region", { name: bnafarErrorText("product_without_code") });
+    expect(within(sec).queryByRole("button", { name: "Abrir Produtos e parâmetros" })).toBeNull();
+    expect(within(sec).queryByText(/o VMP vem do catálogo de medicamentos/)).toBeNull();
+    const label = within(sec).getAllByText(bnafarErrorText("product_without_code")).filter((n) => n.tagName === "SPAN");
+    expect(label.length).toBeGreaterThan(0);
+  });
+
   it("código desconhecido aparece cru, em seção própria", async () => {
     mocked(api.listBnafarPendencies).mockResolvedValue(page([ item({ code: "novo_codigo", fields: [ "xyz" ] }) ]));
     renderWithProviders(<BnafarPending {...nav()} />);

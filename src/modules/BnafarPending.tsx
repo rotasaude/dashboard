@@ -129,6 +129,7 @@ function PendingBody({ admin, onGoToLocations, onGoToColdChain, onGoToVectorProd
         const f = p.fields[0];
         // A6 (Q20): o domínio vem do prefixo do item_key; o insumo e o prefixo desconhecido nunca recebem a frase do VMP.
         const domain = bnafarItemDomain(p.item_key);
+        // Prefixo desconhecido com `catmat_code` mantém o botão do vetor (legado): não vira medicamento, então a regra do Q20 vale.
         if (domain === "vector_control" || (f === "catmat_code" && domain !== "supply")) return btn("Abrir Produtos e parâmetros", onGoToVectorProducts);
         if (domain === "supply" || (domain === null && f !== "obm_vmp")) return <span style={muted}>{pendencyLabel(p.code)}</span>;
         return <span style={muted}>{f === "obm_vmp" || domain === "immunobiological" ? NO_OBM : NO_VMP}</span>;

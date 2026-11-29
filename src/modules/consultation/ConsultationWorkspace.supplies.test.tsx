@@ -47,6 +47,15 @@ describe("ConsultationWorkspace — inscrições em programas de insumos (módul
     mocked(api.listPatientSupplyEnrollments).mockResolvedValue([ enrollmentSummary() ]);
   });
 
+  it("A14: o cartão ignora chaves extras da lista (CID e perfil), mesmo se o api as mandasse", async () => {
+    mocked(api.listPatientSupplyEnrollments).mockResolvedValue([ { ...enrollmentSummary(), cid10: "E119", profile: { insulin_type: "nph" } } ]);
+    renderIt();
+    const card = await screen.findByRole("region", { name: "Programas de insumos" });
+    expect(card.textContent).toContain("Diabetes");
+    expect(card.textContent).not.toContain("E119");
+    expect(card.textContent).not.toMatch(/NPH|nph/);
+  });
+
   it("o cartão mostra o programa, a situação, a validade, a unidade e a cota; nunca o CID", async () => {
     renderIt();
     const card = await screen.findByRole("region", { name: "Programas de insumos" });

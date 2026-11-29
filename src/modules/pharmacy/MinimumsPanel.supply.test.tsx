@@ -81,6 +81,18 @@ describe("MinimumsPanel: insumo", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(`${S}: `);
   });
 
+  it("(b2) desligado, com o insumo antes do medicamento: minimums[0] da recusa nomeia o medicamento (índice do corpo enviado)", async () => {
+    mocked(api.getMinimums).mockResolvedValue([ strip, med ]);
+    mocked(api.putMinimums).mockRejectedValueOnce(new api.ApiError(422, { error: "invalid_request", path: "minimums[0].catalog_item_id" }, "422"));
+    setup([ "pharmacy", "clinical_record" ]);
+    await screen.findByLabelText("Mínimo de Amoxicilina 500 mg cápsula (cápsula)");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar mínimos" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Amoxicilina 500 mg cápsula: ");
+    expect(alert.textContent).not.toContain(`${S}: `);
+    expect(mocked(api.putMinimums)).toHaveBeenCalledWith("l2", [ { catalog_item_id: "ci1", minimum: "50" } ]);
+  });
+
   it("(b) desligado: a tira aparece sem campo nem botão, e o corpo só leva medicamento", async () => {
     setup([ "pharmacy", "clinical_record" ]);
     await screen.findByLabelText("Mínimo de Amoxicilina 500 mg cápsula (cápsula)");
