@@ -11,6 +11,7 @@ import { canUseSurveillance } from "../lib/surveillance";
 import { canUseRegulation } from "../lib/regulation";
 import { canUseRegulationRnds } from "../lib/regulationRnds";
 import { canUsePharmacy, canUseStockScreens } from "../lib/pharmacy";
+import { canUseSupplyPrograms } from "../lib/supplies";
 import { canUseDental, dentalRoles } from "../lib/dental";
 import { canUseVaccination } from "../lib/vaccination";
 import { canUseTransport, isDriverOnly, transportRoles } from "../lib/transport";
@@ -39,6 +40,7 @@ export type ModuleId =
   | "regulation-queue" | "regulation-returned" | "regulation-offers" | "regulation-settings" | "regulation-rnds"
   | "pharmacy-dispensing" | "pharmacy-external" | "pharmacy-transfers" | "pharmacy-entries" | "pharmacy-stock" | "pharmacy-adjustments"
   | "pharmacy-alerts" | "pharmacy-urgency-shortfalls" | "pharmacy-admin"
+  | "supply-withdrawal" | "supply-external-enrollment" | "device-loans" | "supply-enrollment-import"
   | "bnafar-status" | "bnafar-pending" | "external-exits" | "opening-import"
   | "vaccination-room" | "vaccination-pending" | "vaccination-stock" | "vaccination-cold-chain" | "vaccination-summary" | "vaccination-panel"
   | "vaccination-admin"
@@ -148,6 +150,9 @@ export const NAV_GROUPS: NavGroupDef[] = [
   { label: "Farmácia", items: [
     { id: "pharmacy-dispensing", label: "Dispensação", icon: "℞" },
     { id: "pharmacy-external", label: "Receita externa", icon: "✎" },
+    { id: "supply-withdrawal", label: "Retirada de insumos", icon: "✚" },
+    { id: "supply-external-enrollment", label: "Inscrição com laudo externo", icon: "✎" },
+    { id: "device-loans", label: "Aparelhos em comodato", icon: "⌚" },
     { id: "pharmacy-transfers", label: "Transferências", icon: "⇄" },
     { id: "pharmacy-entries", label: "Entradas e abertura", icon: "⇲" },
     { id: "pharmacy-stock", label: "Posição e extrato", icon: "▦" },
@@ -159,6 +164,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     { id: "vector-stock-shortfalls", label: "Faltas de insumo de campo", icon: "⚠" },
     { id: "bnafar-status", label: "Envio à BNAFAR", icon: "⇪" },
     { id: "bnafar-pending", label: "Pendências do envio à BNAFAR", icon: "⚑" },
+    { id: "supply-enrollment-import", label: "Importar pacientes dos programas", icon: "⇲" },
     { id: "pharmacy-admin", label: "Locais e configurações", icon: "⚙" }
   ]},
   { label: "Vacinação", items: [
@@ -401,6 +407,8 @@ export function navGroupsFor(
   const isPharmacist = roles.includes("pharmacist");
   const isPharmacyAssistant = roles.includes("pharmacy_assistant");
   const isStockKeeper = roles.includes("stock_keeper");
+  // Módulo 27 (insumos): retirada, inscrição, comodato e importação pedem pharmacy, pharmacy_supplies e supply_programs.
+  const programsOn = canUseSupplyPrograms(user);
   // Módulo 35a (Q21): as cinco telas de estoque abrem também com vector_control sem pharmacy (StockGate do api).
   const stockOn = canUseStockScreens(user);
   // Módulo 29 (ADR 0047): vaccination, sem exigir pharmacy. Sala e pendências: profissional (o papel na sala vem de
@@ -534,6 +542,9 @@ export function navGroupsFor(
       if (item.id === "vector-settings" || item.id === "vector-blocks") return suppliesOn && vc.coordinator;
       if (item.id.startsWith("vector-")) return vcOn && vc.coordinator;
       if (item.id === "pharmacy-dispensing" || item.id === "pharmacy-external") return phOn && (isPharmacist || isPharmacyAssistant);
+      if (item.id === "supply-withdrawal" || item.id === "device-loans") return programsOn && (isPharmacist || isPharmacyAssistant);
+      if (item.id === "supply-external-enrollment") return programsOn && isPharmacist;
+      if (item.id === "supply-enrollment-import") return programsOn && isAdmin;
       if (item.id === "pharmacy-transfers" || item.id === "pharmacy-stock") return stockOn && (isPharmacist || isPharmacyAssistant || isStockKeeper);
       if (item.id === "pharmacy-alerts") return phOn && (isPharmacist || isPharmacyAssistant || isStockKeeper);
       // Módulo 32b: leitos da observação são do admin com urgency_care (D1); faltas da UPA, do farmacêutico e do almoxarife com

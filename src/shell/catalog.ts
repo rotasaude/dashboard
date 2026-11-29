@@ -16,7 +16,7 @@ import {
   IconBus, IconCalendarRepeat, IconUserX, IconCar, IconSteeringWheel,
   IconBrain, IconAmbulance, IconDeviceTv, IconDoorEnter, IconCalendarEvent, IconBed, IconBedFlat, IconPillOff, IconShare, IconFileReport, IconUserHeart,
   IconMessageReport, IconMailForward, IconSitemap, IconVaccine, IconNeedle, IconCloudUpload, IconVaccineBottle, IconTemperatureSnow, IconCalendarMonth, IconReportMedical, IconFridge, IconWalk, IconDeviceMobile, IconDeviceMobileCog,
-  IconPaw, IconDog, IconEye, IconHome, IconBug, IconLayoutGrid, IconEgg, IconDice, IconShieldHalf, IconMapPinCheck, IconPackageOff
+  IconPaw, IconDog, IconEye, IconHome, IconBug, IconLayoutGrid, IconEgg, IconDice, IconShieldHalf, IconMapPinCheck, IconPackageOff, IconDeviceWatch
 } from "@tabler/icons-react";
 import type { Catalog } from "./types";
 
@@ -154,6 +154,10 @@ export const CATALOG: Catalog = {
     "bnafar-pending": { icon: IconListDetails, description: "Lotes incompletos, locais sem CNES, produtos sem código e saldos com fração" },
     "external-exits": { icon: IconTruckReturn, description: "Devolução, remanejamento, doação e empréstimo para fora da rede" },
     "opening-import": { icon: IconFileImport, description: "Planilha do saldo inicial, conferência e aplicação" },
+    "supply-withdrawal": { icon: IconNeedle, description: "Inscrições, saldo do período, entrega por lote e exceção" },
+    "supply-external-enrollment": { icon: IconFileCertificate, description: "Inscrição no programa a partir de laudo de fora, por até 3 meses" },
+    "device-loans": { icon: IconDeviceWatch, description: "Glicosímetros emprestados, devolução, troca e perda" },
+    "supply-enrollment-import": { icon: IconFileImport, description: "Planilha dos pacientes atuais, conferência e aplicação" },
     "pharmacy-admin": { icon: IconBuildingCog, description: "Locais de estoque, equipe por local e prazos" },
     "vaccination-room": { icon: IconNeedle, description: "Caderneta do cidadão, dose com lote e frasco, transcrição" },
     "vaccination-pending": { icon: IconCloudUpload, description: "Doses paradas, recusadas ou perto do prazo de 24 h" },
