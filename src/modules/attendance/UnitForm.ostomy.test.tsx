@@ -160,4 +160,76 @@ describe("Units: ponto de estomia (módulo 27)", () => {
     save();
     expect((await screen.findByRole("alert")).textContent).toBe(SUPPLIES_ERRORS[code]);
   });
+  it("marca ligada e CNES apagado: a caixa segue visível com a frase; desmarcar manda ostomy_service false", async () => {
+    m(api.listAllUnits).mockResolvedValue([ { ...POLY, ostomy_service: true, ostomy_responsible: null } ]);
+    m(api.updateUnit).mockResolvedValue(POLY);
+    renderUnits();
+    await editRow("Policlínica Sul");
+    pick("CNES (opcional)", "");
+    const box = screen.getByLabelText(MARK) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(false);
+    expect(screen.getByText(NEEDS_CNES)).not.toBeNull();
+    fireEvent.click(box);
+    expect(screen.queryByLabelText(MARK)).toBeNull();
+    expect(screen.getByText(NEEDS_CNES)).not.toBeNull();
+    save();
+    await waitFor(() => expect(api.updateUnit).toHaveBeenCalledTimes(1));
+    expect(m(api.updateUnit).mock.calls[0][8]).toEqual({ ostomy_service: false });
+    expect(m(api.updateUnit).mock.calls[0][7]).toBeNull();
+  });
+
+  it("unidade nova: apagar o CNES com a marca ligada mantém a caixa; desmarcar não leva a marca no corpo", async () => {
+    m(api.createUnit).mockResolvedValue(POLY);
+    renderUnits();
+    fireEvent.click(await screen.findByRole("button", { name: "Nova unidade" }));
+    pick("Nome", "Hospital Novo");
+    pick("Tipo", "hospital");
+    pick("CNES (opcional)", "1111111");
+    fireEvent.click(screen.getByLabelText(MARK));
+    pick("CNES (opcional)", "");
+    const box = screen.getByLabelText(MARK) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(screen.getByText(NEEDS_CNES)).not.toBeNull();
+    fireEvent.click(box);
+    save();
+    await waitFor(() => expect(api.createUnit).toHaveBeenCalledWith("Hospital Novo", "hospital", EMPTY_ADDRESS));
+  });
+
+  it("responsável com vínculo encerrado aparece pelo nome e não é reenviado ao salvar outro campo", async () => {
+    m(api.listAllUnits).mockResolvedValue([ { ...POLY, ostomy_service: true, ostomy_responsible: { id: "pr2", name: "Bia Lima" } } ]);
+    m(api.updateUnit).mockResolvedValue(POLY);
+    renderUnits();
+    await editRow("Policlínica Sul");
+    const select = await screen.findByLabelText(RESPONSIBLE) as HTMLSelectElement;
+    await waitFor(() => expect(within(select).getAllByRole("option").map((o) => o.textContent)).toContain("Bia Lima"));
+    expect(select.value).toBe("pr2");
+    pick("Nome", "Policlínica Sul 3");
+    save();
+    await waitFor(() => expect(api.updateUnit).toHaveBeenCalledTimes(1));
+    expect(m(api.updateUnit).mock.calls[0]).toHaveLength(6);
+  });
+
+  it("422 ostomy_service_requires_cnes pelo fluxo: liga a marca na edição, salva e mostra a frase", async () => {
+    m(api.updateUnit).mockRejectedValue(new ApiError(422, { error: "ostomy_service_requires_cnes" }, "x"));
+    renderUnits();
+    await editRow("Policlínica Sul");
+    fireEvent.click(screen.getByLabelText(MARK));
+    save();
+    await waitFor(() => expect(api.updateUnit).toHaveBeenCalledTimes(1));
+    expect(m(api.updateUnit).mock.calls[0][8]).toEqual({ ostomy_service: true });
+    expect((await screen.findByRole("alert")).textContent).toBe(NEEDS_CNES);
+  });
+
+  it("422 ostomy_responsible_not_linked pelo fluxo: escolhe o responsável, salva e mostra a frase", async () => {
+    m(api.listAllUnits).mockResolvedValue([ { ...POLY, ostomy_service: true, ostomy_responsible: null } ]);
+    m(api.updateUnit).mockRejectedValue(new ApiError(422, { error: "ostomy_responsible_not_linked" }, "x"));
+    renderUnits();
+    await editRow("Policlínica Sul");
+    await waitFor(() => expect(within(screen.getByLabelText(RESPONSIBLE)).getAllByRole("option").length).toBeGreaterThan(1));
+    pick(RESPONSIBLE, "pr4");
+    save();
+    await waitFor(() => expect(m(api.updateUnit).mock.calls[0][8]).toEqual({ ostomy_responsible_professional_id: "pr4" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(SUPPLIES_ERRORS.ostomy_responsible_not_linked);
+  });
 });

@@ -217,7 +217,18 @@ export function UnitForm({ initial, neighborhoods, busy, cepTimeoutMs = VIACEP_T
               </>
             )}
           </>
-        ) : <p style={hintStyle}>{OSTOMY_NEEDS_CNES_TEXT}</p>
+        ) : (
+          <>
+            {/* Marca ligada sem CNES válido: só dá para desligar (a caixa marcada segue habilitada). */}
+            {value.ostomyService && (
+              <label style={{ ...labelStyle, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <input type="checkbox" checked onChange={() => set({ ostomyService: false, ostomyResponsibleId: "" })} />
+                {OSTOMY_MARK_TEXT}
+              </label>
+            )}
+            <p style={hintStyle}>{OSTOMY_NEEDS_CNES_TEXT}</p>
+          </>
+        )
       )}
       <label style={labelStyle}>
         Telefone
