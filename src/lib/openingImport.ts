@@ -5,38 +5,29 @@
 import { ApiError, errorCode, type OpeningImport, type OpeningImportReport } from "./api";
 import { bnafarError, fmtCents } from "./bnafar";
 import { BNAFAR_ERRORS, rowErrorText } from "./bnafarErrors";
+import { ROWS_PAGE, csvFileProblem, csvHeaderProblem, discardedText, importStatusView, readFirstLine, type CsvRules } from "./csvImport";
 
 export { rowErrorText };
 
 export const OPENING_IMPORT_HEADER = "cnes;tipo_produto;codigo_produto;ampp;lote;validade;quantidade;valor_unitario;cnpj_fabricante;registro_anvisa;programa";
 export const OPENING_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
-// O máximo do api (`limit` até 100).
-export const ROWS_PAGE = 100;
-const FIRST_LINE_BYTES = 64 * 1024;
+export { ROWS_PAGE, readFirstLine };
+
+// A15 do 27: as regras do arquivo são de `csvImport.ts`, com o cabeçalho, o teto e as frases daqui.
+const OPENING_CSV: CsvRules = {
+  header: OPENING_IMPORT_HEADER,
+  maxBytes: OPENING_IMPORT_MAX_BYTES,
+  texts: {
+    missing: "escolha a planilha (.csv)",
+    notCsv: "a planilha é um arquivo .csv separado por ponto e vírgula — salve como CSV UTF-8",
+    tooLarge: "o arquivo passa de 5 MB — divida a planilha por local",
+    badHeader: "o cabeçalho não é o da planilha padrão — baixe o modelo e copie as colunas na mesma ordem"
+  }
+};
 
 // ─── Antes do envio ─────────────────────────────────────────────────────────
-export function fileProblem(file: File | null | undefined): string | null {
-  if (!file) return "escolha a planilha (.csv)";
-  if (!/\.csv$/i.test(file.name)) return "a planilha é um arquivo .csv separado por ponto e vírgula — salve como CSV UTF-8";
-  if (file.size > OPENING_IMPORT_MAX_BYTES) return "o arquivo passa de 5 MB — divida a planilha por local";
-  return null;
-}
-
-// Q17: o BOM do Excel e o `\r` do fim de linha não contam.
-export function headerProblem(firstLine: string): string | null {
-  const line = firstLine.replace(/^﻿/, "").replace(/\r$/, "");
-  return line === OPENING_IMPORT_HEADER ? null : "o cabeçalho não é o da planilha padrão — baixe o modelo e copie as colunas na mesma ordem";
-}
-
-// Só o começo do arquivo (o tamanho já foi conferido): a primeira linha, sem o fim de linha.
-export function readFirstLine(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? "").split("\n")[0].replace(/\r$/, ""));
-    reader.onerror = () => reject(reader.error ?? new Error("read_failed"));
-    reader.readAsText(file.slice(0, FIRST_LINE_BYTES), "utf-8");
-  });
-}
+export const fileProblem = (file: File | null | undefined): string | null => csvFileProblem(file, OPENING_CSV);
+export const headerProblem = (firstLine: string): string | null => csvHeaderProblem(firstLine, OPENING_CSV);
 
 // ─── Linhas e recusas ───────────────────────────────────────────────────────
 // Os 22 códigos de linha do api (validator.rb:40-42), com as frases da tabela única do envio (sem duplicar).
@@ -77,16 +68,7 @@ export function blockedLocations(err: unknown): string[] {
 }
 
 // ─── Situação, valores e resultados ─────────────────────────────────────────
-const STATUS: Record<string, { label: string; tone: "neutral" | "info" | "ok" | "warn" }> = {
-  uploaded: { label: "recebida", tone: "neutral" },
-  validated: { label: "conferida", tone: "info" },
-  applied: { label: "aplicada", tone: "ok" },
-  discarded: { label: "descartada", tone: "neutral" },
-  reverted: { label: "desfeita", tone: "warn" }
-};
-export function importStatusView(status: string): { label: string; tone: string } {
-  return Object.prototype.hasOwnProperty.call(STATUS, status) ? STATUS[status] : { label: status, tone: "neutral" };
-}
+export { importStatusView };
 
 export const fmtCentsBRL = (cents: number): string => `R$ ${fmtCents(cents)}`;
 
@@ -99,7 +81,7 @@ export function appliedText(i: Pick<OpeningImport, "rows_valid" | "report">): st
     + "O envio à BNAFAR desses locais começa amanhã, se o envio estiver ligado.";
 }
 export const revertedText = "Importação desfeita: as aberturas foram estornadas.";
-export const discardedText = "Importação descartada; o arquivo foi apagado.";
+export { discardedText };
 
 // Q26: aviso, não erro.
 export const missingSendFieldsText = (n: number): string =>
