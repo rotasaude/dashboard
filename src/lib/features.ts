@@ -16,7 +16,7 @@ export type FeatureKey =
   | "vector_control" | "zoonoses"
   | "bnafar" | "bnafar_medications" | "bnafar_vector_supplies" | "bnafar_vaccines" | "bnafar_mock"
   | "rnds_regulation"
-  | "pharmacy_supplies" | "supply_programs";
+  | "pharmacy_supplies" | "supply_programs" | "care_regulation_apac";
 
 export const FEATURE_DISABLED_MESSAGE = "esta funcionalidade está desligada para a cidade";
 
@@ -85,7 +85,9 @@ const FEATURE_LABEL: Record<string, string> = {
   rnds_regulation: "Envio da regulação à RNDS",
   // Módulo 27 (insumos): pharmacy_supplies exige pharmacy; supply_programs exige pharmacy_supplies e clinical_record. O CNS e o teto do SIGTAP da bolsa só valem com procedure_billing (Q11).
   pharmacy_supplies: "Insumos na farmácia",
-  supply_programs: "Programas de insumos (diabetes e estomia)"
+  supply_programs: "Programas de insumos (diabetes e estomia)",
+  // Módulo 26b: exige care_regulation e a SIGTAP com financiamento.
+  care_regulation_apac: "Regulação por laudo (APAC, OCI e AIH)"
 };
 
 export function sessionFeatures(user: { features?: unknown } | null | undefined): string[] {

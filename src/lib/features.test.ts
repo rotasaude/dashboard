@@ -103,6 +103,9 @@ describe("módulo 25", () => {
 });
 
 describe("módulo 26a", () => {
+  it("care_regulation_apac tem nome em português", () => {
+    expect(featureLabel("care_regulation_apac")).toBe("Regulação por laudo (APAC, OCI e AIH)");
+  });
   it("care_regulation tem nome em português", () => {
     expect(featureLabel("care_regulation")).toBe("Regulação municipal");
   });

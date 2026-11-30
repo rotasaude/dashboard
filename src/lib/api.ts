@@ -1899,7 +1899,7 @@ export type SignatureReason =
   | "no_session" | "session_expired" | "provider_unavailable" | "provider_rejected" | "signer_unavailable"
   | "verification_failed" | "certificate_expired" | "certificate_revoked" | "certificate_cpf_mismatch"
   | "feature_disabled" | "user_request" | "document_cancelled";
-export type SignatureDocumentType = "consultation" | "consultation_addendum" | "clinical_document" | "lab_report";
+export type SignatureDocumentType = "consultation" | "consultation_addendum" | "clinical_document" | "lab_report" | "regulation_laudo";
 export type CertificateStatus = "active" | "replaced" | "unlinked" | "revoked" | "expired";
 export type SignatureFileKind = "pdf" | "package";
 
@@ -3671,6 +3671,8 @@ export interface PerformedProcedure {
   billing_competence: string | null; sigtap_fallback: boolean;
   // Divergência B7: apresentação em atraso (entrou na competência aberta seguinte). Ausente = false.
   late?: boolean;
+  // Módulo 26b (§7): número da autorização (APAC/AIH) e vínculo; ausentes sem o 26b.
+  authorization_number?: string | null; regulation_authorization_id?: string | null;
 }
 export interface ProcedurePage { procedures: PerformedProcedure[]; next_before: string | null }
 
@@ -4619,7 +4621,11 @@ export type RegulationStatus =
 export type ProviderKind = "own" | "contracted" | "consortium" | "ppi";
 export type ExternalSystem = "sisreg" | "care" | "cross" | "other";
 
-export interface RegulationTarget { type: RegulationType; code: string; name: string; group?: string | null; nurse_allowed?: boolean }
+export interface RegulationTarget {
+  type: RegulationType; code: string; name: string; group?: string | null; nurse_allowed?: boolean;
+  // Módulo 26b (Q6): instrumento do alvo; ausente = BPA.
+  authorization_kind?: AuthorizationKind | (string & {});
+}
 export interface RegulationEvent { status: RegulationStatus | string; at: string; by: { name: string } | null; reason: string | null }
 export interface RegulationPatient { id: string; display_name: string | null; has_cpf: boolean; cns_masked: string | null }
 export interface RegulationRequest {
@@ -4634,22 +4640,40 @@ export interface RegulationRequest {
   authorization: {
     offer_id: string; provider: { id: string; name: string; kind: ProviderKind | string }; month: string;
     skip_reason: string | null; at: string; by: { name: string };
+    // Módulo 26b (plano do api, Tasks 8–9): todos opcionais; `id` ausente no api atual (a revisão usa o `ReviewItem.id`).
+    id?: string; number?: string | null; authorization_kind?: AuthorizationKind | (string & {}); stage?: AuthorizationStage | (string & {});
+    valid_from_competence?: string | null; valid_until_competence?: string | null; financing?: Financing | (string & {}) | null;
+    faec_program?: string | null; budget_source?: string | null; reserved_cents?: number | null;
+    fpo_line?: { id: string; level: string; code: string; amount_cents: number; balance_cents: number } | null;
+    ceiling_overridden?: boolean; reservation_mismatch?: boolean;
   } | null;
   appointment_request_id: string | null; schedule: { at: string; place: string; notes: string | null; care_provider?: { id: string; name: string } | null } | null;
   outcome: "completed" | "missed" | string | null; misses: number; external: { system: ExternalSystem | string; number: string } | null;
   state_regulated: boolean; version: number; events?: RegulationEvent[];
+  // Módulo 26b (Q6, Q7, Q13): opcionais para o api sem o 26b.
+  authorization_kind?: AuthorizationKind | (string & {}); laudo?: RegulationLaudo | null; procedures?: RequestedProcedure[];
+  oci?: { outcome: OciOutcome | (string & {}) | null; exit_reason: string | null; closed_at: string | null } | null;
 }
 export interface RegulationRequestInput {
   type: RegulationType; target_code: string; cid10?: string | null; ciap2?: string | null; justification: string;
   suggested_color: RiskColor; state_regulated?: boolean;
+  authorization_kind?: AuthorizationKind; laudo?: RegulationLaudoInput; procedures?: RequestedProcedureInput[];
 }
 export interface RegulationQuery {
   status?: string | null; overdue?: boolean; type?: RegulationType | null; targetCode?: string | null; color?: RiskColor | null; before?: string | null;
 }
 export interface RegulationPage { requests: RegulationRequest[]; next_before: string | null }
 export interface RegulationCounts { pending: number; overdue: number; returned: number; authorized: number; external: number }
-export interface AuthorizeInput { offer_id: string; color?: RiskColor; color_reason?: string; skip_reason?: string; version: number }
-export interface ComplementInput { justification: string; cid10?: string | null; ciap2?: string | null; suggested_color?: RiskColor; version: number }
+export interface AuthorizeInput {
+  offer_id: string; color?: RiskColor; color_reason?: string; skip_reason?: string; version: number;
+  // Módulo 26b (Q9): financiamento, programa FAEC, fonte orçamentária (exigida nos créditos) e motivo de passar do teto.
+  financing?: Financing; faec_program?: string | null; budget_source?: string; ceiling_override_reason?: string;
+}
+// 26b (A13): o complemento não troca o instrumento; só `laudo` e `procedures`.
+export interface ComplementInput {
+  justification: string; cid10?: string | null; ciap2?: string | null; suggested_color?: RiskColor; version: number;
+  laudo?: RegulationLaudoInput; procedures?: RequestedProcedureInput[];
+}
 // Nome próprio: `ScheduleInput` já é o agendamento de exame (21a).
 // Módulo 30 (D13): `care_provider_id` opcional; reagendar sem ele limpa o prestador — reenvie o atual.
 export interface RegulationScheduleInput { at: string; place: string; notes?: string | null; care_provider_id?: string | null; version: number }
@@ -4678,8 +4702,10 @@ export interface RiskDeadlines { red: number; yellow: number; green: number; blu
 export interface NurseItem { target_type: RegulationType; target_code: string; name: string }
 
 // Busca de alvo (R2): especialidade ou procedimento regulável; o termo vai na URL, que não guarda dado de pessoa.
-export async function searchRegulationTargets(q: string, type: RegulationType): Promise<RegulationTarget[]> {
+// Módulo 26b (Q6): `kind` só vai na URL quando não é nulo nem `bpa`.
+export async function searchRegulationTargets(q: string, type: RegulationType, kind?: AuthorizationKind | null): Promise<RegulationTarget[]> {
   const p = new URLSearchParams({ type, q, limit: "20" });
+  if (kind && kind !== "bpa") p.set("kind", kind);
   return (await jsonFetch<{ targets?: RegulationTarget[] }>(withQuery(regPath("targets"), p))).targets ?? [];
 }
 
@@ -4830,6 +4856,223 @@ export function addNurseItem(input: { target_type: RegulationType; target_code: 
 
 export async function removeNurseItem(item: { target_type: RegulationType; target_code: string }): Promise<void> {
   await jsonFetch<void>(regPath("admin", "nurse_items"), regWrite("DELETE", item));
+}
+
+// ─── Regulação por laudo (módulo 26b; contrato 2026-11-25 §3–§11, Q6–Q13) ───
+// Rotas, corpos e códigos são os do plano do api (Valor 11 e Tasks 5–14). Na URL só ids, instrumento, competência, financiamento,
+// cursor e limite; laudo, CID, motivo e procedimentos vão no corpo. Listas em envelope (ausente = vazio).
+
+export type AuthorizationKind = "bpa" | "apac" | "oci" | "aih";
+export type AuthorizationStage = "issued" | "awaiting_review" | "review_denied";
+export type Financing = "mac" | "faec" | "credits" | "other";          // Q9: `other` = padrão sem reserva de teto
+export type FpoLevel = "procedure" | "organization_form" | "subgroup" | "group";
+export type AihCharacter = "elective" | "urgent";
+export type AuthorizationMoment = "before" | "after";
+export type OciOutcome = "concluded" | "not_concluded";                // Q7
+// Q13: só no detalhe, no 201 e na lista da própria consulta; nunca na fila. Q6: sem CID principal (é o `cid10` do pedido).
+export interface RegulationLaudo {
+  clinical_summary: string; cid_secondary: string | null; findings: string | null;
+  character: AihCharacter | (string & {}) | null; clinic: string | null; version: number; signature: SignatureBlock | null;
+}
+export interface RegulationLaudoInput {
+  clinical_summary: string; cid_secondary?: string | null; findings?: string | null; character?: AihCharacter; clinic?: string;
+}
+export interface RequestedProcedure {
+  id: string; sigtap_code: string; name: string; role: "principal" | "secondary" | (string & {}); quantity: number;
+  performed_at: string | null; performed_source: "performed_procedure" | "manual" | (string & {}) | null;
+}
+// Exatamente um principal, igual ao `target_code`, primeiro; `procedures[i]` indexa este array; até 30 (Q12).
+export interface RequestedProcedureInput { sigtap_code: string; role: "principal" | "secondary"; quantity: number }
+// Prévia da autorização (api Valor 11 + A-n3): o api calcula; a tela não recalcula saldo nem teto.
+export interface AuthorizationPreview {
+  financing: Financing | (string & {}) | null; financing_default: Financing | (string & {}) | null; faec_program: string | null;
+  fpo_line: { id: string; level: FpoLevel | (string & {}); code: string; amount_cents: number; complement_cents_per_unit: number } | null;
+  balance_cents: number | null; reserved_cents: number | null; ceiling_applies: boolean; ceiling_ok: boolean;
+  numbered: boolean; fifth_digit: string | null;
+}
+export interface AuthorizationReview { decision: "issue" | "deny"; reason?: string; version: number }   // Q10: motivo na negativa
+// Api Task 6 (A3): o número inteiro vem em `*_authorization_number`.
+export interface NumberRange {
+  id: string; kind: "apac" | "aih" | (string & {}); fifth_digit: string; year: number;
+  first_number: number; last_number: number; next_number: number; remaining: number; active: boolean;
+  first_authorization_number: string; last_authorization_number: string; next_authorization_number: string;
+}
+export interface NumberRangeInput { kind: "apac" | "aih"; fifth_digit: string; year: number; first_number: number; last_number: number }
+export interface ApacSettings { authorization_moment: AuthorizationMoment | (string & {}); version: number }
+// Q9: `complement_cents_per_unit` entra na reserva.
+export interface FpoLine {
+  id: string; competence: string; care_provider: { id: string; name: string; kind: ProviderKind | string }; level: FpoLevel | (string & {});
+  code: string; name: string | null; financing: Financing | (string & {}); faec_program: string | null; quantity: number; amount_cents: number;
+  complement_cents_per_unit: number; reserved_cents: number; balance_cents: number; version: number;
+}
+export interface FpoLineInput {
+  competence: string; care_provider_id: string; level: FpoLevel; code: string; financing: Exclude<Financing, "other">;
+  faec_program?: string | null; quantity: number; amount_cents: number; complement_cents_per_unit?: number;
+}
+export interface FpoLinePage { items: FpoLine[]; next_before: string | null }
+export type FpoImportStatus = "validated" | "applied" | "discarded";
+export interface FpoImport {
+  id: string; status: FpoImportStatus | (string & {}); version: number; created_at: string; applied_at: string | null;
+  report: { rows_valid: number; rows_error: number; errors_by_code: Record<string, number>;
+    totals_by_provider: { care_provider_id: string; lines: number; amount_cents: number }[] };
+}
+export interface FpoImportRow {
+  line: number; status: "valid" | "error" | (string & {}); error_codes: string[];
+  cnes: string | null; level: string | null; code: string | null; financing: string | null; quantity: number | null; amount_cents: number | null;
+}
+export interface FpoImportDetail extends FpoImport { rows: FpoImportRow[] }
+// Api Task 11: sem laudo nem CID. `days_open` nulo sem procedimento realizado (A12).
+export interface OciItem {
+  id: string; request_ref: string; target_name: string; care_provider: { id: string; name: string } | null; authorization_number: string | null;
+  valid_until_competence: string | null; secondaries: { id: string; sigtap_code: string; name: string; performed_at: string | null }[];
+  days_open: number | null; oncology_alert: boolean; expired: boolean;
+}
+// Api Task 9: sem laudo. A revisão usa este `id` (A12).
+export interface ReviewItem {
+  id: string; regulation_request_id: string; request_ref: string; authorization_kind: AuthorizationKind | (string & {});
+  target_name: string; care_provider: { id: string; name: string } | null; performed: { done: number; total: number };
+}
+export interface CodeName { code: string; name: string }
+export interface ApacOptions { oci_exit_reasons: CodeName[]; aih_clinics: CodeName[]; faec_programs: CodeName[]; budget_sources: CodeName[] }
+export interface ApacExport {
+  id: string; competence: string; health_unit: { id: string; name: string }; apacs: number; sha256: string;
+  layout_version: string | null; version: number; generated_at: string; generated_by: { name: string | null } | null;
+}
+export interface OciQueueExport { id: string; competence: string; rows: number; sha256: string; version: number; generated_at: string }
+
+export const REGULATION_APAC_PAGE_SIZE = 50;
+
+// Secundários compatíveis com o principal (Q28/Q24): mesma autenticação e limite da busca de alvo.
+export async function listCompatibleTargets(principal: string): Promise<RegulationTarget[]> {
+  const p = new URLSearchParams({ principal });
+  return (await jsonFetch<{ targets?: RegulationTarget[] }>(withQuery(regPath("targets", "compatible"), p))).targets ?? [];
+}
+
+export function fetchRegulationLaudoPdf(id: string): Promise<SignatureFile> {
+  return binaryFetch(regPath("requests", id, "laudo.pdf"), "application/pdf");
+}
+
+export function getAuthorizationPreview(
+  id: string, q: { offerId: string; financing?: Financing | null; faecProgram?: string | null }
+): Promise<AuthorizationPreview> {
+  const p = new URLSearchParams({ offer_id: q.offerId });
+  if (q.financing) p.set("financing", q.financing);
+  if (q.faecProgram) p.set("faec_program", q.faecProgram);
+  return jsonFetch<AuthorizationPreview>(withQuery(regPath("requests", id, "authorization_preview"), p));
+}
+
+function apacPage(before?: string | null, extra: Record<string, string> = {}): URLSearchParams {
+  const p = new URLSearchParams({ ...extra, limit: String(REGULATION_APAC_PAGE_SIZE) });
+  if (before) p.set("before", before);
+  return p;
+}
+
+// ── Revisão (§5) ──
+export async function listAwaitingReview(before?: string | null): Promise<{ items: ReviewItem[]; next_before: string | null }> {
+  const b = await jsonFetch<{ items?: ReviewItem[]; next_before?: string | null }>(
+    withQuery(regPath("authorizations"), apacPage(before, { stage: "awaiting_review" })));
+  return { items: b.items ?? [], next_before: b.next_before ?? null };
+}
+
+export function reviewAuthorization(authorizationId: string, i: AuthorizationReview): Promise<RegulationRequest> {
+  return jsonFetch<RegulationRequest>(regPath("authorizations", authorizationId, "review"), regWrite("POST", i));
+}
+
+// ── OCI (§6, Q7) ──
+export async function listOci(before?: string | null): Promise<{ items: OciItem[]; next_before: string | null }> {
+  const b = await jsonFetch<{ items?: OciItem[]; next_before?: string | null }>(withQuery(regPath("oci"), apacPage(before)));
+  return { items: b.items ?? [], next_before: b.next_before ?? null };
+}
+
+export function markProcedurePerformed(
+  requestId: string, procedureId: string, i: { performed_at: string; version: number }
+): Promise<RegulationRequest> {
+  return jsonFetch<RegulationRequest>(regPath("requests", requestId, "procedures", procedureId, "performed"), regWrite("POST", i));
+}
+
+// A11: `exit_reason` obrigatório nos dois resultados.
+export function closeOci(
+  requestId: string, i: { outcome: OciOutcome; exit_reason: string; version: number }
+): Promise<RegulationRequest> {
+  return jsonFetch<RegulationRequest>(regPath("requests", requestId, "oci_close"), regWrite("POST", i));
+}
+
+export function getApacOptions(): Promise<ApacOptions> {
+  return jsonFetch<ApacOptions>(regPath("apac_options"));
+}
+
+// ── Administração: faixas, momento e FPO ──
+export async function listNumberRanges(): Promise<NumberRange[]> {
+  return (await jsonFetch<{ items?: NumberRange[] }>(regPath("admin", "number_ranges"))).items ?? [];
+}
+export function createNumberRange(i: NumberRangeInput): Promise<NumberRange> {
+  return jsonFetch<NumberRange>(regPath("admin", "number_ranges"), regWrite("POST", i));
+}
+export function setNumberRangeActive(id: string, active: boolean): Promise<NumberRange> {
+  return jsonFetch<NumberRange>(regPath("admin", "number_ranges", id), regWrite("PATCH", { active }));
+}
+
+export function getApacSettings(): Promise<ApacSettings> {
+  return jsonFetch<ApacSettings>(regPath("admin", "apac_settings"));
+}
+export function updateApacSettings(i: { authorization_moment: AuthorizationMoment; expected_version: number }): Promise<ApacSettings> {
+  return jsonFetch<ApacSettings>(regPath("admin", "apac_settings"), regWrite("PUT", i));
+}
+
+export async function listFpoLines(q: { competence: string; careProviderId?: string | null; before?: string | null }): Promise<FpoLinePage> {
+  const p = apacPage(q.before, { competence: q.competence });
+  if (q.careProviderId) p.set("care_provider_id", q.careProviderId);
+  const b = await jsonFetch<{ items?: FpoLine[]; next_before?: string | null }>(withQuery(regPath("admin", "fpo_lines"), p));
+  return { items: b.items ?? [], next_before: b.next_before ?? null };
+}
+export function createFpoLine(i: FpoLineInput): Promise<FpoLine> {
+  return jsonFetch<FpoLine>(regPath("admin", "fpo_lines"), regWrite("POST", i));
+}
+export function updateFpoLine(
+  id: string, i: { quantity: number; amount_cents: number; complement_cents_per_unit: number; expected_version: number }
+): Promise<FpoLine> {
+  return jsonFetch<FpoLine>(regPath("admin", "fpo_lines", id), regWrite("PATCH", i));
+}
+
+// A competência vem na planilha; o nome do arquivo não vai.
+export async function uploadFpoImport(file: Blob): Promise<FpoImportDetail> {
+  return jsonFetch<FpoImportDetail>(regPath("admin", "fpo_imports"), regWrite("POST", { file_base64: await readBase64(file) }));
+}
+export function getFpoImport(id: string): Promise<FpoImportDetail> {
+  return jsonFetch<FpoImportDetail>(regPath("admin", "fpo_imports", id));
+}
+export function applyFpoImport(id: string, expectedVersion: number): Promise<FpoImportDetail> {
+  return jsonFetch<FpoImportDetail>(regPath("admin", "fpo_imports", id, "apply"), regWrite("POST", { expected_version: expectedVersion }));
+}
+export function discardFpoImport(id: string, expectedVersion: number): Promise<FpoImportDetail> {
+  return jsonFetch<FpoImportDetail>(regPath("admin", "fpo_imports", id, "discard"), regWrite("POST", { expected_version: expectedVersion }));
+}
+export function fetchFpoImportTemplate(): Promise<SignatureFile> {
+  return binaryFetch(regPath("admin", "fpo_imports", "template.csv"), "text/csv");
+}
+
+// ── Remessas (§7, §8) ──
+export async function listApacExports(q: { healthUnitId?: string | null; competence?: string | null }): Promise<ApacExport[]> {
+  const p = new URLSearchParams();
+  if (q.healthUnitId) p.set("health_unit_id", q.healthUnitId);
+  if (q.competence) p.set("competence", q.competence);
+  return (await jsonFetch<{ items?: ApacExport[] }>(withQuery(regPath("apac_exports"), p))).items ?? [];
+}
+export function createApacExport(healthUnitId: string, competence: string): Promise<ApacExport> {
+  return jsonFetch<ApacExport>(regPath("apac_exports"), regWrite("POST", { health_unit_id: healthUnitId, competence }));
+}
+export function fetchApacExportFile(id: string): Promise<SignatureFile> {
+  return binaryFetch(regPath("apac_exports", id, "file"), "application/octet-stream, */*");
+}
+
+export async function listOciQueueExports(): Promise<OciQueueExport[]> {
+  return (await jsonFetch<{ items?: OciQueueExport[] }>(regPath("oci_queue_exports"))).items ?? [];
+}
+export function createOciQueueExport(competence: string): Promise<OciQueueExport> {
+  return jsonFetch<OciQueueExport>(regPath("oci_queue_exports"), regWrite("POST", { competence }));
+}
+export function fetchOciQueueExportFile(id: string): Promise<SignatureFile> {
+  return binaryFetch(regPath("oci_queue_exports", id, "file"), "text/csv");
 }
 
 // ─── Envio da regulação à RNDS (módulo 26c; contrato 2026-11-25 §1, §3–§6) ───
