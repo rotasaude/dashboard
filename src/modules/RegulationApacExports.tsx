@@ -1,11 +1,132 @@
-// RegulationApacExports (módulo 26b): casca com o portão e o título; o corpo vem numa task seguinte.
+// RegulationApacExports (módulo 26b, Task 10): arquivo da APAC da rede própria por unidade e competência. Lista as versões geradas,
+// baixa uma (o api grava a trilha) e gera nova (step-up). Só entram as APAC com procedimento realizado e as OCI concluídas (Q23).
+// Nada de laudo ou CID: a lista traz só contagem e conferência (SHA-256).
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createApacExport, fetchApacExportFile, listAllUnits, listApacExports } from "../lib/api";
+import type { ApacExport } from "../lib/api";
+import { competenceLabel, competenceOptions } from "../lib/competence";
+import { cityIsoDate, fmtDateTime } from "../lib/format";
+import { APAC_EXPORTS_KEY, STATIC_QUERY, regulationApacError } from "../lib/regulationApac";
+import { Panel } from "../components/Panel";
+import { DataTable } from "../components/DataTable";
+import { SensitiveAction } from "../components/SensitiveAction";
+import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../components/formStyles";
+import { saveFile } from "./lab/saveFile";
+import { alert, fieldLabel, muted, okText, row, stack } from "./exams/styles";
 import { ApacGate } from "./regulation/apac/ApacGate";
 
-export function RegulationApacExports({ onGoToSecurity }: { onGoToSecurity?: () => void } = {}) {
-  void onGoToSecurity;
+const UNITS_KEY = "regulationExportUnits";
+export const APAC_GENERATE_NOTE = "Gera o arquivo das APAC emitidas para esta unidade com procedimento realizado nesta competência e das OCI concluídas nela. Confira no VERSIA antes de usar.";
+const GENERATED_TEXT = "Remessa gerada.";
+const EMPTY_TEXT = "nenhuma remessa gerada para esta unidade nesta competência";
+
+export function RegulationApacExports({ today, onGoToSecurity }: { today?: string; onGoToSecurity?: () => void } = {}) {
   return (
     <ApacGate title="Remessa APAC" sub="arquivo da APAC da rede própria por competência" allow={(r) => r.admin || r.clerk}>
-      {() => null}
+      {() => <Body today={today ?? cityIsoDate()} onGoToSecurity={onGoToSecurity} />}
     </ApacGate>
+  );
+}
+
+function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () => void }) {
+  const qc = useQueryClient();
+  const competences = competenceOptions(today, null);
+  const [ competence, setCompetence ] = useState(competences[0]);
+  const [ chosen, setChosen ] = useState("");
+  const [ generating, setGenerating ] = useState(false);
+  const [ notice, setNotice ] = useState<string | null>(null);
+  const [ failure, setFailure ] = useState<string | null>(null);
+  const [ downloading, setDownloading ] = useState(false);
+  const busy = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const units = useQuery({ queryKey: [ UNITS_KEY ], queryFn: listAllUnits, ...STATIC_QUERY });
+  const list = units.data ?? [];
+  const unitId = chosen || list[0]?.id || "";
+  const exports = useQuery({
+    queryKey: [ APAC_EXPORTS_KEY, unitId, competence ],
+    queryFn: () => listApacExports({ healthUnitId: unitId, competence }),
+    enabled: unitId !== "", ...STATIC_QUERY
+  });
+  const items = exports.data ?? [];
+
+  async function download(x: ApacExport) {
+    if (busy.current) return;
+    busy.current = true;
+    setDownloading(true);
+    setFailure(null);
+    try {
+      const file = await fetchApacExportFile(x.id);
+      saveFile(file, file.filename ?? `apac-${x.competence}-v${x.version}.txt`);
+    } catch (err) {
+      if (alive.current) setFailure(regulationApacError(err));
+    } finally {
+      busy.current = false;
+      if (alive.current) setDownloading(false);
+    }
+  }
+
+  return (
+    <Panel title="Remessa APAC" sub="uma versão nova a cada geração">
+      <div style={stack}>
+        <div style={row}>
+          <label style={fieldLabel}>Unidade
+            <select value={unitId} style={inputStyle} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}>
+              {list.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </label>
+          <label style={fieldLabel}>Competência
+            <select value={competence} style={inputStyle} onChange={(e) => { setCompetence(e.target.value); setNotice(null); }}>
+              {competences.map((c) => <option key={c} value={c}>{competenceLabel(c)}</option>)}
+            </select>
+          </label>
+        </div>
+        {units.isError && <p role="alert" style={alert}>{regulationApacError(units.error)}</p>}
+        {notice && <p role="status" style={okText}>{notice}</p>}
+        {failure && <p role="alert" style={alert}>{failure}</p>}
+        {exports.isError && <p role="alert" style={alert}>{regulationApacError(exports.error)}</p>}
+        <div style={row}>
+          <button type="button" disabled={generating || unitId === ""} style={generating || unitId === "" ? disabledButtonStyle : buttonStyle}
+            onClick={() => { setNotice(null); setFailure(null); setGenerating(true); }}>Gerar remessa</button>
+        </div>
+        {generating && (
+          <SensitiveAction
+            key={`${unitId}-${competence}`}
+            title={`Gerar remessa de ${competenceLabel(competence)}`}
+            description={APAC_GENERATE_NOTE}
+            requiresStepUp
+            run={async () => {
+              await createApacExport(unitId, competence);
+              await qc.invalidateQueries({ queryKey: [ APAC_EXPORTS_KEY ] });
+            }}
+            onDone={() => { setGenerating(false); setNotice(GENERATED_TEXT); }}
+            onCancel={() => setGenerating(false)}
+            onGoToSecurity={onGoToSecurity}
+            translateError={regulationApacError}
+          />
+        )}
+        {exports.isPending && unitId !== "" ? <p className="mono" style={muted}>carregando…</p>
+          : (
+            <DataTable<ApacExport>
+              cols={[
+                { label: "Versão", w: "0.6fr", card: "title", render: (x) => String(x.version) },
+                { label: "Gerada em", w: "1.2fr", render: (x) => fmtDateTime(x.generated_at) },
+                { label: "Por", w: "1.2fr", render: (x) => x.generated_by?.name ?? "—" },
+                { label: "APAC", w: "0.6fr", render: (x) => String(x.apacs) },
+                { label: "Conferência (SHA-256)", w: "1.6fr", render: (x) => <span className="mono" title={x.sha256}>{x.sha256.slice(0, 16)}</span> },
+                { label: "", w: "auto", align: "right", card: "actions", render: (x) => (
+                  <button type="button" disabled={downloading} style={downloading ? disabledButtonStyle : secondaryButtonStyle}
+                    onClick={() => { void download(x); }}>{`Baixar versão ${x.version}`}</button>
+                ) }
+              ]}
+              rows={items}
+              rowKey={(x) => x.id}
+              empty={EMPTY_TEXT}
+            />
+          )}
+      </div>
+    </Panel>
   );
 }
