@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScopeContext, PERIOD_OPTIONS, useScope, type PeriodKey } from "./lib/scope";
 import { useAuth } from "./lib/auth";
-import { NAV_GROUPS, labelFor, isExamProvider, navGroupsFor, withExamPendingCount, withLabCriticalCount, withPendingCount, withQcBlockCount, withRegulationCount, withSurveillanceCount, type ModuleId, type NavGroupDef } from "./shell/modules";
+import { NAV_GROUPS, labelFor, isExamProvider, navGroupsFor, withExamPendingCount, withLabCriticalCount, withPendingCount, withQcBlockCount, withRegulationCount, withApacReviewMode, withSurveillanceCount, type ModuleId, type NavGroupDef } from "./shell/modules";
 import { useAlerts } from "./hooks/useAlerts";
 import { usePendingSignatures } from "./hooks/usePendingSignatures";
 import { canSign } from "./lib/signature";
@@ -12,6 +12,8 @@ import { useQcBlockCount } from "./hooks/useQcBlockCount";
 import { useSurveillanceCount } from "./hooks/useSurveillanceCount";
 import { canUseSurveillance, surveillanceRoles } from "./lib/surveillance";
 import { useRegulationCount } from "./hooks/useRegulationCount";
+import { useApacMoment } from "./hooks/useApacMoment";
+import { canUseRegulationApac } from "./lib/regulationApac";
 import { canUseRegulation, regulationRoles } from "./lib/regulation";
 import { canUseQc } from "./lib/qc";
 import { canUseLab, labRoles } from "./lib/lab";
@@ -81,6 +83,12 @@ import { RegulationReturned } from "./modules/RegulationReturned";
 import { RegulationOffers } from "./modules/RegulationOffers";
 import { RegulationSettings } from "./modules/RegulationSettings";
 import { RegulationRnds } from "./modules/RegulationRnds";
+import { RegulationApacSettings } from "./modules/RegulationApacSettings";
+import { RegulationFpo } from "./modules/RegulationFpo";
+import { RegulationOci } from "./modules/RegulationOci";
+import { RegulationApacReview } from "./modules/RegulationApacReview";
+import { RegulationApacExports } from "./modules/RegulationApacExports";
+import { RegulationOciQueue } from "./modules/RegulationOciQueue";
 import { useRegulationHandoff, NO_REG_HANDOFF, type RegulationHandoff } from "./modules/regulation/useRegulationHandoff";
 import { PharmacyDispensing } from "./modules/PharmacyDispensing";
 import { PharmacyExternal } from "./modules/PharmacyExternal";
@@ -261,9 +269,11 @@ function ShellInner({ initialModule }: { initialModule?: ModuleId }) {
   // Módulo 26a: só o regulador lê a contagem (os vencidos acendem a fila regulada).
   const regQuery = useRegulationCount(canUseRegulation(auth.user) && regulationRoles(auth.user).regulator, auth.user?.id ?? null);
   const regOverdue = regQuery.data?.overdue ?? 0;
+  // Módulo 26b: a "Revisão de APAC" depende do momento da autorização; só o regulador com o interruptor o lê.
+  const apacMoment = useApacMoment(canUseRegulationApac(auth.user) && regulationRoles(auth.user).regulator, auth.user?.id ?? null);
   const groups = useMemo(
-    () => shellGroups(navGroupsFor(auth.user), pending.data?.length ?? 0, examCount, labCritical, qcBlocks, survImmediate, regOverdue),
-    [ auth.user, pending.data?.length, examCount, labCritical, qcBlocks, survImmediate, regOverdue ]
+    () => shellGroups(withApacReviewMode(navGroupsFor(auth.user), apacMoment), pending.data?.length ?? 0, examCount, labCritical, qcBlocks, survImmediate, regOverdue),
+    [ auth.user, apacMoment, pending.data?.length, examCount, labCritical, qcBlocks, survImmediate, regOverdue ]
   );
 
   const isAllowed = useCallback((r: Route<ModuleId>) => {
@@ -458,6 +468,12 @@ export function renderModule(active: ModuleId, setActive: (id: ModuleId) => void
     case "regulation-returned": return <RegulationReturned />;
     case "regulation-offers": return <RegulationOffers focus={reg.target?.screen === "regulation-offers" ? reg.target : null} onGoToSecurity={() => setActive("security")} />;
     case "regulation-settings": return <RegulationSettings onGoToSecurity={() => setActive("security")} />;
+    case "regulation-apac-settings": return <RegulationApacSettings onGoToSecurity={() => setActive("security")} />;
+    case "regulation-fpo": return <RegulationFpo onGoToSecurity={() => setActive("security")} />;
+    case "regulation-oci": return <RegulationOci onGoToSecurity={() => setActive("security")} />;
+    case "regulation-apac-review": return <RegulationApacReview onGoToSecurity={() => setActive("security")} />;
+    case "regulation-apac-exports": return <RegulationApacExports onGoToSecurity={() => setActive("security")} />;
+    case "regulation-oci-queue": return <RegulationOciQueue onGoToSecurity={() => setActive("security")} />;
     case "regulation-rnds": return <RegulationRnds onGoTo={(t) => { reg.open(t); setActive(t.screen); }} onGoToSecurity={() => setActive("security")} />;
     case "pharmacy-dispensing": return <PharmacyDispensing />;
     case "pharmacy-external": return <PharmacyExternal />;
