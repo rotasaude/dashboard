@@ -103,9 +103,6 @@ describe("módulo 25", () => {
 });
 
 describe("módulo 26a", () => {
-  it("care_regulation_apac tem nome em português", () => {
-    expect(featureLabel("care_regulation_apac")).toBe("Regulação por laudo (APAC, OCI e AIH)");
-  });
   it("care_regulation tem nome em português", () => {
     expect(featureLabel("care_regulation")).toBe("Regulação municipal");
   });
@@ -200,5 +197,11 @@ describe("interruptores do módulo 27 insumos (contrato §1)", () => {
     expect(featureLabel("supply_programs")).toBe("Programas de insumos (diabetes e estomia)");
     expect(hasFeature({ features: [ "pharmacy", "pharmacy_supplies" ] }, "pharmacy_supplies")).toBe(true);
     expect(hasFeature({ features: [ "pharmacy", "pharmacy_supplies" ] }, "supply_programs")).toBe(false);
+  });
+});
+
+describe("módulo 26b", () => {
+  it("care_regulation_apac tem nome em português", () => {
+    expect(featureLabel("care_regulation_apac")).toBe("Regulação por laudo (APAC, OCI e AIH)");
   });
 });

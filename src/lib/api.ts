@@ -4940,11 +4940,9 @@ export interface ApacExport {
 }
 export interface OciQueueExport { id: string; competence: string; rows: number; sha256: string; version: number; generated_at: string }
 
-export const REGULATION_APAC_PAGE_SIZE = 50;
-
-// Secundários compatíveis com o principal (Q28/Q24): mesma autenticação e limite da busca de alvo.
+// Secundários compatíveis com o principal (Q28/Q24): mesma autenticação e mesmo limite da busca de alvo.
 export async function listCompatibleTargets(principal: string): Promise<RegulationTarget[]> {
-  const p = new URLSearchParams({ principal });
+  const p = new URLSearchParams({ principal, limit: "20" });
   return (await jsonFetch<{ targets?: RegulationTarget[] }>(withQuery(regPath("targets", "compatible"), p))).targets ?? [];
 }
 
@@ -4962,7 +4960,7 @@ export function getAuthorizationPreview(
 }
 
 function apacPage(before?: string | null, extra: Record<string, string> = {}): URLSearchParams {
-  const p = new URLSearchParams({ ...extra, limit: String(REGULATION_APAC_PAGE_SIZE) });
+  const p = new URLSearchParams({ ...extra, limit: String(REGULATION_PAGE_SIZE) });
   if (before) p.set("before", before);
   return p;
 }

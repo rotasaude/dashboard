@@ -1,12 +1,13 @@
 // src/lib/api.regulationApac.test.ts
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  discardFpoImport, createNumberRange, createOciQueueExport, fetchApacExportFile, fetchFpoImportTemplate, fetchOciQueueExportFile,
+  getApacOptions, getApacSettings, getFpoImport, listNumberRanges,
   applyFpoImport, authorizeRegulationRequest, closeOci, createApacExport, createFpoLine, createRegulationRequest, getAuthorizationPreview,
   complementRegulationRequest, fetchRegulationLaudoPdf, listAwaitingReview, listApacExports, listCompatibleTargets, listFpoLines, listOci,
   listOciQueueExports, markProcedurePerformed, reviewAuthorization, searchRegulationTargets, setNumberRangeActive, updateApacSettings,
   updateFpoLine, uploadFpoImport
 } from "./api";
-import { exhaustedPreview, preview } from "../test/regulationApacFixtures";
 
 function ok(body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }): Promise<Response> {
   return Promise.resolve(new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers }));
@@ -43,27 +44,23 @@ describe("cliente da regulação por laudo (26b)", () => {
   it("secundários compatíveis: principal na URL, envelope ausente vira lista vazia", async () => {
     fetchMock.mockImplementationOnce(() => ok({ targets: [ { type: "procedure", code: "0301010072", name: "Consulta" } ] }));
     expect((await listCompatibleTargets("0901010014")).length).toBe(1);
-    expect([ urlOf(0).pathname, urlOf(0).searchParams.get("principal") ]).toEqual([ "/regulation/targets/compatible", "0901010014" ]);
+    expect([ urlOf(0).pathname, Object.fromEntries(urlOf(0).searchParams) ]).toEqual([ "/regulation/targets/compatible", { principal: "0901010014", limit: "20" } ]);
     expect(await listCompatibleTargets("0901010014")).toEqual([]);
   });
 
   it("prévia, autorização com financiamento, fonte orçamentária e acima do teto", async () => {
     await getAuthorizationPreview("rr1", { offerId: "of1", financing: null, faecProgram: "" });
     expect(urlOf(0).pathname + urlOf(0).search).toBe("/regulation/requests/rr1/authorization_preview?offer_id=of1");
+    await getAuthorizationPreview("rr1", { offerId: "of1", financing: "faec", faecProgram: "030001" });
+    expect(Object.fromEntries(urlOf(1).searchParams)).toEqual({ offer_id: "of1", financing: "faec", faec_program: "030001" });
     await authorizeRegulationRequest("rr1", { offer_id: "of1", version: 3, financing: "credits", budget_source: "02", ceiling_override_reason: "paciente com risco de perda visual" });
-    expect(bodyOf(1)).toEqual({ offer_id: "of1", version: 3, financing: "credits", budget_source: "02", ceiling_override_reason: "paciente com risco de perda visual" });
+    expect(bodyOf(2)).toEqual({ offer_id: "of1", version: 3, financing: "credits", budget_source: "02", ceiling_override_reason: "paciente com risco de perda visual" });
   });
 
   it("laudo em PDF", async () => {
     fetchMock.mockImplementationOnce(() => ok("%PDF", { "Content-Type": "application/pdf" }));
     await fetchRegulationLaudoPdf("rr1");
     expect(urlOf(0).pathname).toBe("/regulation/requests/rr1/laudo.pdf");
-  });
-
-  it("fixtures da prévia seguem a forma do api", () => {
-    expect(preview().ceiling_ok).toBe(true);
-    expect([ exhaustedPreview().ceiling_ok, exhaustedPreview().ceiling_applies ]).toEqual([ false, true ]);
-    expect("range_remaining" in preview()).toBe(false);
   });
 
   it("revisão, OCI e encerramento com outcome e motivo de saída", async () => {
@@ -100,5 +97,62 @@ describe("cliente da regulação por laudo (26b)", () => {
     expect(urlOf(0).search).toBe("?health_unit_id=u1");
     expect(await listOciQueueExports()).toEqual([]);
     await createApacExport("u1", "202612"); expect(bodyOf(2)).toEqual({ health_unit_id: "u1", competence: "202612" });
+  });
+
+  it("listas paginadas: envelope populado, before e limit", async () => {
+    const page = { items: [ { id: "x1" } ], next_before: "cur2" };
+    fetchMock.mockImplementation(() => ok(page));
+    expect(await listAwaitingReview("cur1")).toEqual(page);
+    expect(Object.fromEntries(urlOf(0).searchParams)).toEqual({ stage: "awaiting_review", before: "cur1", limit: "50" });
+    expect(await listOci("cur1")).toEqual(page);
+    expect([ urlOf(1).pathname, Object.fromEntries(urlOf(1).searchParams) ]).toEqual([ "/regulation/oci", { before: "cur1", limit: "50" } ]);
+    expect(await listFpoLines({ competence: "202612", careProviderId: "pr1", before: "cur1" })).toEqual(page);
+    expect(Object.fromEntries(urlOf(2).searchParams)).toEqual({ competence: "202612", before: "cur1", limit: "50", care_provider_id: "pr1" });
+  });
+
+  it("listas em envelope { items } populado", async () => {
+    fetchMock.mockImplementation(() => ok({ items: [ { id: "x1" } ] }));
+    expect(await listNumberRanges()).toEqual([ { id: "x1" } ]);
+    expect(urlOf(0).pathname).toBe("/regulation/admin/number_ranges");
+    expect(await listApacExports({})).toEqual([ { id: "x1" } ]);
+    expect(await listOciQueueExports()).toEqual([ { id: "x1" } ]);
+    expect(urlOf(2).pathname).toBe("/regulation/oci_queue_exports");
+  });
+
+  it("marcar procedimento realizado: corpo", async () => {
+    await markProcedurePerformed("rr1", "rp2", { performed_at: "2026-12-01", version: 4 });
+    expect(bodyOf(0)).toEqual({ performed_at: "2026-12-01", version: 4 });
+    expect(initOf(0).method).toBe("POST");
+  });
+
+  it("leituras e escritas administrativas: método, caminho e corpo", async () => {
+    const RANGE = { kind: "apac" as const, fifth_digit: "2", year: 2026, first_number: 1, last_number: 9000 };
+    const cases: [ () => Promise<unknown>, string, string, unknown? ][] = [
+      [ () => createNumberRange(RANGE), "POST", "/regulation/admin/number_ranges", RANGE ],
+      [ () => getApacSettings(), "GET", "/regulation/admin/apac_settings" ],
+      [ () => getApacOptions(), "GET", "/regulation/apac_options" ],
+      [ () => getFpoImport("fi1"), "GET", "/regulation/admin/fpo_imports/fi1" ],
+      [ () => discardFpoImport("fi1", 2), "POST", "/regulation/admin/fpo_imports/fi1/discard", { expected_version: 2 } ],
+      [ () => createOciQueueExport("202612"), "POST", "/regulation/oci_queue_exports", { competence: "202612" } ]
+    ];
+    for (const [ i, [ call, method, path, body ] ] of cases.entries()) {
+      await call();
+      expect([ urlOf(i).pathname, initOf(i).method ?? "GET" ]).toEqual([ path, method ]);
+      if (body !== undefined) expect(bodyOf(i)).toEqual(body);
+    }
+  });
+
+  it("arquivos: caminho e Accept", async () => {
+    const cases: [ () => Promise<unknown>, string, string ][] = [
+      [ () => fetchFpoImportTemplate(), "/regulation/admin/fpo_imports/template.csv", "text/csv" ],
+      [ () => fetchApacExportFile("ae1"), "/regulation/apac_exports/ae1/file", "application/octet-stream, */*" ],
+      [ () => fetchOciQueueExportFile("oq1"), "/regulation/oci_queue_exports/oq1/file", "text/csv" ]
+    ];
+    for (const [ i, [ call, path, accept ] ] of cases.entries()) {
+      fetchMock.mockImplementationOnce(() => ok("a;b", { "Content-Type": "text/csv" }));
+      await call();
+      expect(urlOf(i).pathname).toBe(path);
+      expect((initOf(i).headers as Record<string, string>).Accept).toBe(accept);
+    }
   });
 });
