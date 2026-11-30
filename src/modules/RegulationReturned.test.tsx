@@ -3,13 +3,14 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(),
   getMyProfessional: vi.fn(), getConsultationOptions: vi.fn(), listReturnedRequests: vi.fn(), complementRegulationRequest: vi.fn(),
-  searchRegulationTargets: vi.fn() }));
+  searchRegulationTargets: vi.fn(), getApacOptions: vi.fn(), listCompatibleTargets: vi.fn() }));
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { RegulationReturned } from "./RegulationReturned";
 import { STALE_TEXT } from "../lib/regulation";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { regRequest, regUser } from "../test/regulationFixtures";
+import { apacUser, laudo, ociRequest } from "../test/regulationApacFixtures";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -236,5 +237,43 @@ describe("RegulationReturned", () => {
     expect(await screen.findByText("seu papel não permite usar a regulação municipal")).not.toBeNull();
     expect(mocked(api.getMyProfessional)).not.toHaveBeenCalled();
     expect(mocked(api.listReturnedRequests)).not.toHaveBeenCalled();
+  });
+  describe("26b: complemento de um pedido por laudo", () => {
+    const OCI_RETURNED = ociRequest({ status: "returned", version: 4, events: RETURNED.events });
+    const OCI_ROW = "OCI avaliação diagnóstica de cardiopatia de Joana Lima";
+    beforeEach(() => { mocked(api.fetchCurrentSession).mockResolvedValue(apacUser([ "health_professional" ])); });
+
+    it("o autor: o laudo e os procedimentos lidos vão junto; o CID-10 principal fica só leitura", async () => {
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ OCI_RETURNED ]));
+      renderWithProviders(<RegulationReturned />);
+      await screen.findByRole("listitem", { name: OCI_ROW });
+      fireEvent.click(screen.getByRole("button", { name: "Complementar" }));
+      expect(screen.queryByLabelText("CID-10 principal")).toBeNull();
+      expect(screen.getByText("CID-10 principal: I209")).not.toBeNull();
+      const summary = screen.getByLabelText("Resumo clínico (laudo)") as HTMLTextAreaElement;
+      expect(summary.value).toBe(laudo().clinical_summary);
+      const next = `${laudo().clinical_summary} ECG com infradesnivelamento de ST.`;
+      fireEvent.change(summary, { target: { value: next } });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenCalledWith("rr1", {
+        justification: OCI_RETURNED.justification, suggested_color: "yellow", version: 4, laudo: { clinical_summary: next },
+        procedures: [ { sigtap_code: "0901010014", role: "principal", quantity: 1 }, { sigtap_code: "0301010072", role: "secondary", quantity: 1 },
+          { sigtap_code: "0211020036", role: "secondary", quantity: 1 } ]
+      }));
+    });
+
+    it("colega da mesma unidade (Q25): a linha vem sem o laudo; o formulário não o mostra nem o envia", async () => {
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ { ...OCI_RETURNED, laudo: undefined } ]));
+      renderWithProviders(<RegulationReturned />);
+      await screen.findByRole("listitem", { name: OCI_ROW });
+      expect(screen.queryByText(laudo().clinical_summary)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Complementar" }));
+      expect(screen.getByText("o laudo deste pedido é de outro profissional: o complemento mantém o laudo como está")).not.toBeNull();
+      expect(screen.queryByLabelText("Resumo clínico (laudo)")).toBeNull();
+      expect(screen.queryByText("Secundários previstos")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenCalledWith("rr1",
+        { justification: OCI_RETURNED.justification, suggested_color: "yellow", version: 4 }));
+    });
   });
 });

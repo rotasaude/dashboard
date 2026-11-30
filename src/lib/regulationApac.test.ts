@@ -2,10 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
 import {
-  APAC_PREVIEW_KEY, EMPTY_APAC_DRAFT, EMPTY_LAUDO, FIFTH_DIGITS, FPO_IMPORT_HEADER, FPO_IMPORT_MAX_BYTES, INSTRUMENTS, NOMINAL_QUERY, STATIC_QUERY,
+  APAC_PREVIEW_KEY, COMPATIBLE_TARGETS_KEY, EMPTY_APAC_DRAFT, EMPTY_LAUDO, FIFTH_DIGITS, FPO_IMPORT_HEADER, FPO_IMPORT_MAX_BYTES, INSTRUMENTS, NOMINAL_QUERY, STATIC_QUERY,
   apacDraftFrom, apacPreviewKey, apacRoles, balanceText, canUseRegulationApac, characterLabel, financingLabel, fmtNumber13, fmtSigtap, fpoCompetences,
   fpoFileProblem, fpoHeaderProblem, fpoLineProblems, fpoRowErrorText, fpoStatusLabel, isLaudoKind, isStale, kindLabel, kindLongLabel, kindOf,
-  laudoBody, laudoDraftFrom, laudoProblems, levelLabel, momentLabel, ociAlarms, ociCloseError, ociProgress, optionLabel, outcomeLabel,
+  laudoBody, laudoDraftFrom, laudoFieldOf, laudoProblems, levelLabel, momentLabel, ociAlarms, ociCloseError, ociProgress, optionLabel, outcomeLabel,
   performedLabel, procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, rangeBody, rangeFieldOf, rangeProblems,
   regulationApacError, sigtapOf, stageLabel, stageTone
 } from "./regulationApac";
@@ -30,6 +30,7 @@ describe("portão e papéis", () => {
   it("chaves e consultas", () => {
     expect(APAC_PREVIEW_KEY).toBe("apacPreview");
     expect(apacPreviewKey("r1", "o1", "faec", "0001")).toEqual([ "apacPreview", "r1", "o1", "faec", "0001" ]);
+    expect(COMPATIBLE_TARGETS_KEY).toBe("regulationCompatibleTargets");
     expect(STATIC_QUERY).toBeDefined(); expect(NOMINAL_QUERY).toBeDefined();
   });
 });
@@ -95,6 +96,24 @@ describe("laudo", () => {
     expect(laudoProblems({ ...d, summary: "x".repeat(20), cidSecondary: "zz" }, "oci", "H251").map((p) => p.field)).toEqual([ "cidSecondary" ]);
     expect(laudoProblems({ ...d, summary: "x".repeat(20), findings: "y".repeat(4001) }, "apac", "H251").map((p) => p.field)).toEqual([ "findings" ]);
     expect(laudoProblems({ ...d, summary: "x".repeat(20), clinic: "1" }, "apac", "H251")).toEqual([]);
+  });
+  it("AIH: a clínica vem da lista (frase do coordenador)", () => {
+    const d = { ...EMPTY_LAUDO, summary: "x".repeat(20), character: "elective" as const };
+    expect(laudoProblems(d, "aih", "H251")).toEqual([ { field: "clinic", text: "escolha a clínica da lista" } ]);
+  });
+  it("laudoFieldOf: o path do api cai no campo do rascunho", () => {
+    const at = (path: unknown, error = "invalid_request") => laudoFieldOf(err(422, { error, path }));
+    expect(at("laudo.clinical_summary")).toBe("summary");
+    expect(at("laudo.cid_secondary")).toBe("cidSecondary");
+    expect(at("laudo.findings")).toBe("findings");
+    expect(at("laudo.character")).toBe("character");
+    expect(at("laudo.clinic")).toBe("clinic");
+    expect(at("cid10")).toBe("cid10");
+    expect(at("cid10", "diagnosis_required")).toBe("cid10");
+    expect(at("laudo.other")).toBeNull();
+    expect(at("procedures[1]")).toBeNull();
+    expect(at(undefined)).toBeNull();
+    expect(laudoFieldOf(new TypeError("x"))).toBeNull();
   });
   it("corpo: sem espaços nas pontas, character e clinic só na AIH, nunca o CID principal", () => {
     const d = { ...EMPTY_LAUDO, summary: `  ${"x".repeat(20)}  `, character: "urgent" as const, clinic: "01" };

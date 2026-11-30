@@ -4,6 +4,8 @@
 // finalização: toda recusa e toda falha de leitura ficam aqui, em frase, e quem finaliza não depende desta peça.
 // Rascunho que deixou de valer não trava nada: o api devolve `regulation_not_sent` e a tela o marca "não enviado".
 // Leitura nominal (grava trilha): uma vez, sem polling; relê só depois de criar, editar, retirar ou por `refreshKey`.
+// Módulo 26b: com `care_regulation_apac`, o pedido por laudo (APAC, OCI e AIH) no mesmo formulário; a linha mostra o tipo fora do BPA e,
+// no pedido por laudo já enviado, "Laudo em PDF" ao lado da guia e o marcador da assinatura do laudo.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -15,11 +17,17 @@ import {
   ADDENDUM_NOTE, NOMINAL_QUERY, NOT_SENT_LABEL, REG_CONSULTATION_KEY, UNSAVED_REQUEST_NOTE, colorLabel, colorTone, draftFromRequest,
   draftsNote, notSentReason, regulationError, statusLabel, statusTone, typeLabel
 } from "../../lib/regulation";
+import { apacDraftFrom, isLaudoKind, kindLongLabel, kindOf } from "../../lib/regulationApac";
+import { signatureMarker } from "../../lib/signature";
 import { Tag } from "../../components/Tag";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { buttonStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, box, muted, row, title } from "../exams/styles";
 import { RequestForm } from "../regulation/RequestForm";
+import { openLaudo } from "../regulation/openGuide";
+
+// Q12: o laudo no papel (sem certificado ou sem CPF do paciente).
+export const LAUDO_PAPER_NOTE = "sem certificado ou sem CPF do paciente: imprima o laudo e assine à mão";
 
 interface Props {
   consultationId: string;
@@ -40,6 +48,8 @@ interface Props {
   refreshKey?: number;
   // `regulation_not_sent` do finalize ou do adendo: só no adendo; o rascunho vira "não enviado", e o motivo vem do api.
   notSent?: RegulationNotSent[];
+  // Módulo 26b: `canUseRegulationApac(user)`, de quem monta a peça; ausente = o formulário do 26a.
+  apac?: boolean;
 }
 
 type Editing = { kind: "new" } | { kind: "edit"; request: RegulationRequest } | null;
@@ -49,6 +59,9 @@ export function RegulationRequestsField(props: Props) {
   const [ editing, setEditing ] = useState<Editing>(null);
   const [ dirty, setDirty ] = useState(false);
   const [ error, setError ] = useState<string | null>(null);
+  const apac = props.apac ?? false;
+  // Uma janela por laudo: o segundo clique, enquanto o primeiro abre, não faz nada.
+  const openingLaudo = useRef(new Set<string>());
 
   const list = useQuery({
     queryKey: [ REG_CONSULTATION_KEY, consultationId ], queryFn: () => listConsultationRegulationRequests(consultationId), ...NOMINAL_QUERY
@@ -74,6 +87,18 @@ export function RegulationRequestsField(props: Props) {
     setError(null);
     const text = await onOpenGuide?.(id);
     if (typeof text === "string") setError(text);
+  }
+
+  async function openLaudoOf(id: string) {
+    if (openingLaudo.current.has(id)) return;
+    openingLaudo.current.add(id);
+    setError(null);
+    try {
+      const out = await openLaudo(id);
+      if (!out.ok) setError(out.text);
+    } finally {
+      openingLaudo.current.delete(id);
+    }
   }
 
   function close() { setEditing(null); setDirty(false); }
@@ -118,15 +143,26 @@ export function RegulationRequestsField(props: Props) {
             // No adendo o rascunho que sobrou é "não enviado" (no lugar de "rascunho"); o motivo só se o api o devolveu.
             const unsent = mode === "addendum" && draft;
             const missed = unsent ? notSent.get(r.id) : undefined;
+            const kind = kindOf(r);
+            const signature = r.laudo?.signature ?? null;
+            const marker = signature ? signatureMarker(signature, { settled: true }) : null;
             return (
               <li key={r.id} aria-label={r.target.name} style={item}>
                 <div style={row}>
                   <strong style={{ fontSize: 13 }}>{r.target.name}</strong>
                   <span style={muted}>{typeLabel(r.type)}</span>
+                  {kind !== "bpa" && <Tag tone="neutral">{kindLongLabel(kind)}</Tag>}
                   <Tag tone={colorTone(r.suggested_color)}>{colorLabel(r.suggested_color)}</Tag>
                   {unsent ? <Tag tone="warn">{NOT_SENT_LABEL}</Tag> : <Tag tone={statusTone(r.status)}>{statusLabel(r.status)}</Tag>}
                 </div>
                 {missed && <small style={reasonText}>{notSentReason(missed)}</small>}
+                {marker && (
+                  <div style={row}>
+                    <Tag tone={marker.tone}>{marker.label}</Tag>
+                    {marker.detail && <span style={muted}>{marker.detail}</span>}
+                  </div>
+                )}
+                {signature?.mode === "manual" && <small style={reasonText}>{LAUDO_PAPER_NOTE}</small>}
                 <div style={row}>
                   {draft ? (
                     <>
@@ -138,7 +174,12 @@ export function RegulationRequestsField(props: Props) {
                         disabledReason={editing !== null ? "feche o formulário aberto antes" : null} onConfirm={() => withdraw(r)} />
                     </>
                   ) : onOpenGuide ? (
-                    <button type="button" style={secondaryButtonStyle} onClick={() => void openGuide(r.id)}>Guia em PDF</button>
+                    <>
+                      <button type="button" style={secondaryButtonStyle} onClick={() => void openGuide(r.id)}>Guia em PDF</button>
+                      {isLaudoKind(kind) && (
+                        <button type="button" style={secondaryButtonStyle} onClick={() => void openLaudoOf(r.id)}>Laudo em PDF</button>
+                      )}
+                    </>
                   ) : null}
                 </div>
               </li>
@@ -148,8 +189,9 @@ export function RegulationRequestsField(props: Props) {
       )}
 
       {editing ? (
-        <RequestForm key={editing.kind === "edit" ? editing.request.id : "new"} cbo={cbo} cid10Allowed={cid10Allowed} mode="create"
-          initial={editing.kind === "edit" ? draftFromRequest(editing.request) : undefined} submitLabel="Salvar pedido"
+        <RequestForm key={editing.kind === "edit" ? editing.request.id : "new"} cbo={cbo} cid10Allowed={cid10Allowed} mode="create" apac={apac}
+          initial={editing.kind === "edit" ? draftFromRequest(editing.request) : undefined}
+          initialApac={editing.kind === "edit" ? apacDraftFrom(editing.request) : undefined} submitLabel="Salvar pedido"
           delayMs={props.searchDelayMs} onSubmit={save} onCancel={close} onDirty={setDirty} />
       ) : (
         <div>

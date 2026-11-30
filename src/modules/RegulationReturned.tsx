@@ -5,6 +5,9 @@
 // estava no pedido conta (G12). `stale_version` (ou `invalid_transition`) mantém o texto digitado e oferece "Recarregar": ele relê
 // a lista e troca o pedido aberto pelo de mesmo id com a versão nova, com o formulário montado (o rascunho sobrevive); se o
 // pedido sumiu ou deixou de ser `returned`, o formulário fecha.
+// Módulo 26b (Q13, Q25): o complemento de um pedido por laudo abre o mesmo formulário com o laudo e os procedimentos lidos e os envia
+// junto; o CID-10 principal fica só leitura (Q6). O api só traz o `laudo` na linha do próprio solicitante: sem ele (outro
+// profissional da unidade), o formulário não mostra nem envia o laudo. O laudo nunca aparece na lista.
 import { useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,6 +24,7 @@ import {
 import { EmptyState } from "../components/EmptyState";
 import { buttonStyle, inputStyle, secondaryButtonStyle } from "../components/formStyles";
 import { alert, box, fieldLabel, muted, okText, row, stack, title } from "./exams/styles";
+import { apacDraftFrom, canUseRegulationApac, isLaudoKind, kindOf } from "../lib/regulationApac";
 import { ColorCell } from "./regulation/ColorCell";
 import { RegulationGate } from "./regulation/RegulationGate";
 import { RequestForm } from "./regulation/RequestForm";
@@ -78,12 +82,15 @@ function ReturnedBody() {
       ) : (
         <p style={muted}>{unit.name}</p>
       )}
-      <ReturnedList key={unit.id} unit={unit} cid10Allowed={options.data?.cid10_allowed_for_cbo ?? null} optionsError={options.isError} />
+      <ReturnedList key={unit.id} unit={unit} cid10Allowed={options.data?.cid10_allowed_for_cbo ?? null} optionsError={options.isError}
+        apac={canUseRegulationApac(user)} />
     </div>
   );
 }
 
-function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; cid10Allowed: boolean | null; optionsError: boolean }) {
+function ReturnedList({ unit, cid10Allowed, optionsError, apac }: {
+  unit: UnitOption; cid10Allowed: boolean | null; optionsError: boolean; apac: boolean;
+}) {
   const queryClient = useQueryClient();
   const queryKey = [ REG_RETURNED_KEY, unit.id ];
   // Cada página é uma leitura nominal com trilha; "Carregar mais" segue o cursor do api. A unidade nova remonta a lista (key), do início.
@@ -109,11 +116,13 @@ function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; 
   const close = () => { setEditing(null); setStale(false); setReloadError(null); };
 
   async function send(request: RegulationRequest, body: RegulationRequestInput) {
-    // O corpo do complemento: sem tipo, alvo nem "regulado pelo estado" (o pedido já os tem).
-    const { justification, cid10, ciap2, suggested_color } = body;
+    // O corpo do complemento: sem tipo, alvo nem "regulado pelo estado" (o pedido já os tem). 26b (A13): nem o instrumento; o laudo e os
+    // procedimentos só quando o formulário os mandou.
+    const { justification, cid10, ciap2, suggested_color, laudo, procedures } = body;
     try {
       await complementRegulationRequest(request.id, {
-        justification, ...(cid10 !== undefined && { cid10 }), ...(ciap2 !== undefined && { ciap2 }), suggested_color, version: request.version
+        justification, ...(cid10 !== undefined && { cid10 }), ...(ciap2 !== undefined && { ciap2 }), suggested_color, version: request.version,
+        ...(laudo !== undefined && { laudo }), ...(procedures !== undefined && { procedures })
       });
     } catch (err) {
       const code = errorCode(err);
@@ -148,7 +157,8 @@ function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; 
           {reason && <span style={muted}>{`Devolvido: ${reason}`}</span>}
         </div>
         <RequestForm key={editing.id} cbo={unit.cbo} cid10Allowed={cid10Allowed ?? false} mode="complement" submitLabel="Enviar complemento"
-          initial={draftFromRequest(editing)} clearMessageKey={cleared} onSubmit={(body) => send(editing, body)} onCancel={close} />
+          initial={draftFromRequest(editing)} clearMessageKey={cleared} onSubmit={(body) => send(editing, body)} onCancel={close}
+          apac={apac} initialApac={apacDraftFrom(editing)} foreignLaudo={isLaudoKind(kindOf(editing)) && !editing.laudo} />
         {stale && (
           <div style={row}>
             <button type="button" style={buttonStyle} onClick={() => void reload(editing.id)}>Recarregar</button>

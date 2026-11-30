@@ -2,16 +2,18 @@
 // Busca de alvo da regulação (módulo 26a): especialidade ou procedimento regulável, pelo NOME do alvo (nunca a queixa), de 3 a 60
 // caracteres. Reusada pelo pedido, pela consulta, pelo complemento e pelas ofertas. O termo vai sem cache (gcTime 0).
 // `cbo` filtra o que o solicitante pode pedir (`targetsFor`); `cbo` nulo ou ausente NÃO filtra (ofertas, lista do enfermeiro).
+// Módulo 26b (Q6): `kind` (instrumento) vai junto da busca e entra na chave; sem `kind`, a busca é a do 26a.
 import { useState, type Ref } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { searchRegulationTargets, type RegulationTarget, type RegulationType } from "../../lib/api";
+import { searchRegulationTargets, type AuthorizationKind, type RegulationTarget, type RegulationType } from "../../lib/api";
 import { REG_TARGETS_KEY, regulationError, targetTermProblem, targetsFor } from "../../lib/regulation";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, fieldLabel, muted } from "../exams/styles";
 
-export function TargetSearch({ type, cbo = null, label = "Especialidade ou procedimento", delayMs = 300, inputRef, onPick }: {
-  type: RegulationType; cbo?: string | null; label?: string; delayMs?: number; inputRef?: Ref<HTMLInputElement>; onPick(t: RegulationTarget): void;
+export function TargetSearch({ type, kind = null, cbo = null, label = "Especialidade ou procedimento", delayMs = 300, inputRef, onPick }: {
+  type: RegulationType; kind?: AuthorizationKind | null; cbo?: string | null; label?: string; delayMs?: number; inputRef?: Ref<HTMLInputElement>;
+  onPick(t: RegulationTarget): void;
 }) {
   const [ text, setText ] = useState("");
   const typed = text.trim();
@@ -20,7 +22,8 @@ export function TargetSearch({ type, cbo = null, label = "Especialidade ou proce
   const problem = typed.length > 0 ? targetTermProblem(typed) : null;
   const enabled = targetTermProblem(term) === null;
   const query = useQuery({
-    queryKey: [ REG_TARGETS_KEY, type, term ], queryFn: () => searchRegulationTargets(term, type), enabled,
+    queryKey: [ REG_TARGETS_KEY, type, kind, term ],
+    queryFn: () => (kind ? searchRegulationTargets(term, type, kind) : searchRegulationTargets(term, type)), enabled,
     gcTime: 0, retry: false, refetchOnReconnect: false, refetchOnWindowFocus: false
   });
   // Depois de escolher, o campo limpa na hora; o termo "atrasado" não mantém a lista velha.

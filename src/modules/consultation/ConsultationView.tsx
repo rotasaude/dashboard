@@ -6,6 +6,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../lib/auth";
+import { canUseRegulationApac } from "../../lib/regulationApac";
 import {
   errorCode, fetchConsultationPdf, getConsultation,
   type Addendum, type Consultation, type ConsultationOptions, type PatientProblem, type RegulationNotSent, type TfdCase
@@ -159,7 +160,7 @@ export function ConsultationView(props: ConsultationViewProps) {
 
       {showRegulation && (
         <RegulationRequestsField consultationId={c.id} cbo={c.cbo_code} cid10Allowed={options?.cid10_allowed_for_cbo ?? false}
-          mode="addendum" searchDelayMs={props.searchDelayMs} refreshKey={regulationKey} notSent={notSent}
+          mode="addendum" searchDelayMs={props.searchDelayMs} refreshKey={regulationKey} notSent={notSent} apac={canUseRegulationApac(user)}
           onOpenGuide={async (id) => { const out = await openGuide(id); return out.ok ? null : out.text; }} />
       )}
 

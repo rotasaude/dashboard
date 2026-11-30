@@ -47,6 +47,8 @@ export const APAC_EXPORTS_KEY = "apacExports";
 export const OCI_QUEUE_EXPORTS_KEY = "ociQueueExports";
 export const OCI_LIST_KEY = "regulationOci";
 export const REVIEW_LIST_KEY = "regulationReview";
+// Secundários compatíveis com o principal (Q28): a chave leva só o código SIGTAP do principal.
+export const COMPATIBLE_TARGETS_KEY = "regulationCompatibleTargets";
 
 // A chave da prévia leva só o que muda a resposta: o pedido, a oferta, o financiamento e o programa FAEC.
 export const apacPreviewKey = (id: string, offerId: string, financing: string | null | undefined, faecProgram: string | null | undefined) =>
@@ -149,9 +151,20 @@ export function laudoProblems(d: LaudoDraft, kind: string, cid10: string): { fie
   if (d.findings.trim().length > LAUDO_FINDINGS_MAX) out.push({ field: "findings", text: "os achados e exames têm no máximo 4000 caracteres" });
   if (kind === "aih") {
     if (d.character !== "elective" && d.character !== "urgent") out.push({ field: "character", text: "escolha o caráter da internação" });
-    if (!/^\d{2}$/.test(d.clinic.trim())) out.push({ field: "clinic", text: "a clínica tem 2 dígitos" });
+    // Q26: a clínica é escolhida da lista do `tb_tipo_leito` (`apac_options.aih_clinics`).
+    if (!/^\d{2}$/.test(d.clinic.trim())) out.push({ field: "clinic", text: "escolha a clínica da lista" });
   }
   return out;
+}
+
+// O `path` da recusa do api (`laudo.<campo>` ou `cid10`) → o campo do formulário, para a frase ficar abaixo dele.
+const LAUDO_PATH: Record<string, LaudoField | "cid10"> = {
+  "laudo.clinical_summary": "summary", "laudo.cid_secondary": "cidSecondary", "laudo.findings": "findings",
+  "laudo.character": "character", "laudo.clinic": "clinic", cid10: "cid10"
+};
+export function laudoFieldOf(err: unknown): LaudoField | "cid10" | null {
+  const path = err instanceof ApiError ? (err.body as { path?: unknown } | null)?.path : null;
+  return typeof path === "string" && has(LAUDO_PATH, path) ? LAUDO_PATH[path] : null;
 }
 
 export function laudoBody(d: LaudoDraft, kind: string): RegulationLaudoInput {
