@@ -5,10 +5,12 @@
 // abaixo do já autorizado o api recusa (`quantity_below_used`) e a frase fica no formulário, com o que foi digitado.
 import { useRef, useState } from "react";
 import { createCareOffer, updateCareOffer } from "../../lib/api";
-import type { CareOffer, CareProvider, RegulationTarget, RegulationType } from "../../lib/api";
+import type { AuthorizationKind, CareOffer, CareProvider, RegulationTarget, RegulationType } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import {
   currentMonth, monthLabel, monthProblem, parseQuantity, providerKindLabel, quantityProblem, regulationError, typeLabel
 } from "../../lib/regulation";
+import { INSTRUMENTS, canUseRegulationApac } from "../../lib/regulationApac";
 import { cboOf } from "../../lib/regulationRnds";
 import { REGULATION_RNDS_ERRORS } from "../../lib/regulationRndsErrors";
 import { SensitiveAction } from "../../components/SensitiveAction";
@@ -26,6 +28,11 @@ export function OfferForm({ offer, providers, today, onSaved, onCancel, onGoToSe
 }) {
   const [ providerId, setProviderId ] = useState("");
   const [ type, setType ] = useState<RegulationType>("specialty");
+  // 26b: com o interruptor, o procedimento escolhe o instrumento (BPA ou laudo); o alvo é buscado por ele. A oferta não guarda o instrumento.
+  const { user } = useAuth();
+  const [ kind, setKind ] = useState<AuthorizationKind>("bpa");
+  const byInstrument = canUseRegulationApac(user) && type === "procedure";
+  const searchKind = byInstrument && kind !== "bpa" ? kind : null;
   const [ target, setTarget ] = useState<RegulationTarget | null>(null);
   const [ month, setMonth ] = useState(currentMonth(today));
   const [ quantity, setQuantity ] = useState(offer ? String(offer.quantity) : "");
@@ -93,12 +100,20 @@ export function OfferForm({ offer, providers, today, onSaved, onCancel, onGoToSe
               </label>
               <label style={fieldLabel}>
                 Tipo do alvo
-                <select value={type} style={inputStyle} onChange={(e) => { setError(null); setType(e.target.value as RegulationType); setTarget(null); }}>
+                <select value={type} style={inputStyle} onChange={(e) => { setError(null); setType(e.target.value as RegulationType); setKind("bpa"); setTarget(null); }}>
                   {TYPES.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
                 </select>
               </label>
+              {byInstrument && (
+                <label style={fieldLabel}>
+                  Instrumento
+                  <select value={kind} style={inputStyle} onChange={(e) => { setError(null); setKind(e.target.value as AuthorizationKind); setTarget(null); }}>
+                    {INSTRUMENTS.map((i) => <option key={i.kind} value={i.kind}>{i.label}</option>)}
+                  </select>
+                </label>
+              )}
               {/* Sem `cbo`: a oferta não é filtrada pela lista do enfermeiro. */}
-              <TargetSearch key={type} type={type} onPick={(t) => { setError(null); setTarget(t); }} />
+              <TargetSearch key={`${type}-${searchKind ?? "bpa"}`} type={type} kind={searchKind} onPick={(t) => { setError(null); setTarget(t); }} />
               {target && <p style={statusStyle}>{`Alvo: ${target.code} — ${target.name}`}</p>}
               <div style={fieldBox}>
                 <label style={fieldLabel}>
