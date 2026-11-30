@@ -92,6 +92,17 @@ describe("SignaturePending", () => {
     expect(onNavigate).toHaveBeenCalledWith("signature");
   });
 
+  // MOCK (api Task 15): o laudo de regulação na lista de pendentes e o to_paper/return_to_paper dele.
+  it("26b: o laudo de regulação aparece com o rótulo e tem Voltar ao papel", async () => {
+    mocked(api.listPendingSignatures).mockResolvedValue([
+      pendingRequest({ id: "sr9", document_type: "regulation_laudo", document_id: "rq1", patient_display_name: "Maria Souza" })
+    ]);
+    renderIt();
+    const panel = await screen.findByRole("region", { name: "Pendentes" });
+    expect(await within(panel).findByText("laudo de regulação")).not.toBeNull();
+    expect(within(panel).getByRole("button", { name: "Voltar ao papel" })).not.toBeNull();
+  });
+
   it("Voltar ao papel com motivo curto: avisa e não envia", async () => {
     renderIt();
     await screen.findByText("Joana Lima");

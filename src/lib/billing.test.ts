@@ -321,3 +321,11 @@ describe("patientName", () => {
     expect(patientName(null)).toBe(NO_PATIENT_NAME);
   });
 });
+
+describe("módulo 26b: secundário de OCI", () => {
+  it("oci_secondary_active tem a frase e está nos códigos", async () => {
+    const { reasonLabel, REASON_CODES } = await import("./billing");
+    expect(reasonLabel("oci_secondary_active")).toBe("secundário de OCI ainda em andamento: entra no BPA-I só se a OCI for encerrada sem conclusão");
+    expect(REASON_CODES).toContain("oci_secondary_active");
+  });
+});

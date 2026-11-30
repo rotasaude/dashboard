@@ -138,7 +138,8 @@ export function reasonLabel(code: string | null | undefined): string {
 }
 
 const DOCUMENT_LABEL: Record<string, string> = {
-  consultation: "consulta", consultation_addendum: "adendo", clinical_document: "documento clínico", lab_report: "laudo laboratorial"
+  consultation: "consulta", consultation_addendum: "adendo", clinical_document: "documento clínico", lab_report: "laudo laboratorial",
+  regulation_laudo: "laudo de regulação"
 };
 
 export function documentLabel(type: string): string {
