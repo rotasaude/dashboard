@@ -6,7 +6,7 @@ import {
   apacDraftFrom, apacPreviewKey, apacRoles, balanceText, canUseRegulationApac, characterLabel, financingLabel, fmtNumber13, fmtSigtap, fpoCompetences,
   fpoFileProblem, fpoHeaderProblem, fpoLineProblems, fpoRowErrorText, fpoStatusLabel, isLaudoKind, isStale, kindLabel, kindLongLabel, kindOf,
   laudoBody, laudoDraftFrom, laudoFieldOf, laudoProblems, levelLabel, momentLabel, ociAlarms, ociCloseError, ociProgress, optionLabel, outcomeLabel,
-  performedLabel, procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, rangeBody, rangeFieldOf, rangeProblems,
+  performedLabel, procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, rangeBody, rangeFieldOf, rangeProblems, fifthDigitLabel,
   apacFieldText, namedCode, regulationApacError, sigtapOf, stageLabel, stageTone
 } from "./regulationApac";
 import { STALE_TEXT, regulationError } from "./regulation";
@@ -182,7 +182,8 @@ describe("faixa", () => {
     expect(rangeBody({ kind: "apac", fifthDigit: "2", year: "2026", first: "1", last: "99" }))
       .toEqual({ kind: "apac", fifth_digit: "2", year: 2026, first_number: 1, last_number: 99 });
     expect([ "first_number", "last_number", "fifth_digit", "year", "kind" ].map((p) => rangeFieldOf(err(422, { error: "invalid_request", path: p }))))
-      .toEqual([ "first", "last", "fifthDigit", "year", null ]);
+      .toEqual([ "first", "last", "fifthDigit", "year", "kind" ]);
+    expect([ fifthDigitLabel("2"), fifthDigitLabel("7"), fifthDigitLabel("1"), fifthDigitLabel("4") ]).toEqual([ "geral (2)", "OCI (7)", "geral (1)", "4" ]);
   });
 });
 

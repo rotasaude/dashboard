@@ -4895,7 +4895,8 @@ export interface AuthorizationReview { decision: "issue" | "deny"; reason?: stri
 export interface NumberRange {
   id: string; kind: "apac" | "aih" | (string & {}); fifth_digit: string; year: number;
   first_number: number; last_number: number; next_number: number; remaining: number; active: boolean;
-  first_authorization_number: string; last_authorization_number: string; next_authorization_number: string;
+  // null: `next` com a faixa esgotada; os três sem o código IBGE da cidade.
+  first_authorization_number: string | null; last_authorization_number: string | null; next_authorization_number: string | null;
 }
 export interface NumberRangeInput { kind: "apac" | "aih"; fifth_digit: string; year: number; first_number: number; last_number: number }
 export interface ApacSettings { authorization_moment: AuthorizationMoment | (string & {}); version: number }

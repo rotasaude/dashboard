@@ -242,8 +242,13 @@ export const FIFTH_DIGITS: Record<"apac" | "aih", { digit: string; label: string
   apac: [ { digit: "2", label: "geral" }, { digit: "7", label: "OCI" }, { digit: "6", label: "eletiva" }, { digit: "9", label: "créditos" } ],
   aih: [ { digit: "1", label: "geral" }, { digit: "5", label: "eletiva" }, { digit: "8", label: "créditos" } ]
 };
+// O 5º dígito pelo nome aprovado: "geral (2)"; os dígitos da APAC e da AIH não se repetem.
+export function fifthDigitLabel(digit: string): string {
+  const label = [ ...FIFTH_DIGITS.apac, ...FIFTH_DIGITS.aih ].find((f) => f.digit === digit)?.label;
+  return label ? `${label} (${digit})` : digit;
+}
 export interface RangeDraft { kind: "apac" | "aih"; fifthDigit: string; year: string; first: string; last: string }
-export type RangeField = "fifthDigit" | "year" | "first" | "last";
+export type RangeField = "kind" | "fifthDigit" | "year" | "first" | "last";
 const RANGE_MAX = 9999999;
 
 export function rangeProblems(d: RangeDraft, today: string): { field: RangeField; text: string }[] {
@@ -275,7 +280,7 @@ export function rangeBody(d: RangeDraft): NumberRangeInput {
 // O `path` do `invalid_request` da faixa → o campo do formulário.
 export function rangeFieldOf(err: unknown): RangeField | null {
   const path = err instanceof ApiError ? (err.body as { path?: unknown } | null)?.path : null;
-  const map: Record<string, RangeField> = { first_number: "first", last_number: "last", fifth_digit: "fifthDigit", year: "year" };
+  const map: Record<string, RangeField> = { first_number: "first", last_number: "last", fifth_digit: "fifthDigit", year: "year", kind: "kind" };
   return typeof path === "string" && has(map, path) ? map[path] : null;
 }
 
@@ -385,7 +390,7 @@ const LAUDO_FIELD: Record<string, string> = {
   clinical_summary: "resumo clínico", cid_secondary: "CID-10 secundário", findings: "achados e exames", character: "caráter da internação", clinic: "clínica"
 };
 const RANGE_FIELD: Record<string, string> = {
-  first_number: "primeiro sequencial", last_number: "último sequencial", fifth_digit: "5º dígito", year: "ano"
+  first_number: "primeiro sequencial", last_number: "último sequencial", fifth_digit: "5º dígito", year: "ano", kind: "tipo"
 };
 const FIELD_TEXT: Record<string, string> = {
   exit_reason: "escolha o motivo de saída da lista oficial",
