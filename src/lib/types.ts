@@ -178,7 +178,15 @@ export interface QueueRow {
   failed: number;
   tone: string;
 }
-export interface FailedExecutionRow {
+// J9 — catálogo de jobs (config/job_catalog.yml do api): code ("LC-02"),
+// label (nome humano) e group. Opcionais: api antiga não manda, e job fora do
+// catálogo vem com code null e label igual ao nome técnico.
+export interface JobCatalogFields {
+  code?: string | null;
+  label?: string;
+  group?: string | null;
+}
+export interface FailedExecutionRow extends JobCatalogFields {
   jobClass: string;
   queue: string;
   error: string | null;
@@ -186,10 +194,12 @@ export interface FailedExecutionRow {
   at: string;
   ref: string | null;
 }
-export interface RecurringTaskRow {
+export interface RecurringTaskRow extends JobCatalogFields {
   key: string;
   name: string;
   schedule: string;
+  // Agenda em português ("todo dia às 6h45"); schedule segue cru.
+  scheduleLabel?: string;
   lastAgo: string;
   delayedMin: number;
   status: string;

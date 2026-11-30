@@ -127,6 +127,57 @@ describe("Queues (F-05.11)", () => {
   });
 });
 
+// J9 — catálogo de jobs: "código · nome" em destaque, a chave ou a classe
+// em letra menor para quem depura, e a agenda em português.
+const catalogued: QueuesData = {
+  ...queues,
+  failedExecutions: [
+    { jobClass: "Ombudsman::MailJob", queue: "mailers", error: "Net::SMTPFatalError: 550", attempts: null, at: "10:00", ref: null,
+      code: "OUV-03", label: "Enviar os e-mails da ouvidoria", group: "Ouvidoria" }
+  ],
+  recurring: [
+    { key: "care_lines_suggest", name: "Gerar as sugestões diárias das linhas de cuidado",
+      schedule: "every day at 6:45am America/Sao_Paulo", scheduleLabel: "todo dia às 6h45", lastAgo: "há 3 min",
+      delayedMin: 0, status: "ok", adr: null,
+      code: "LC-02", label: "Gerar as sugestões diárias das linhas de cuidado", group: "Linhas de cuidado" }
+  ]
+};
+
+describe("Queues — nomes do catálogo de jobs (J9)", () => {
+  it("mostra código e nome do job falhado, com a classe em letra menor", async () => {
+    stubRoutes({ "/queues": catalogued });
+    renderPanel(<Queues />);
+
+    const panel = await screen.findByRole("region", { name: "Execuções falhadas" });
+    expect(within(panel).getByText("OUV-03")).toBeTruthy();
+    expect(within(panel).getByText("Enviar os e-mails da ouvidoria")).toBeTruthy();
+    expect(within(panel).getByText("Ombudsman::MailJob")).toBeTruthy();
+  });
+
+  it("mostra código, nome e agenda em português da tarefa recorrente, com a chave e a agenda crua à mão", async () => {
+    stubRoutes({ "/queues": catalogued });
+    renderPanel(<Queues />);
+
+    const panel = await screen.findByRole("region", { name: "Recurring tasks" });
+    expect(within(panel).getByText("LC-02")).toBeTruthy();
+    expect(within(panel).getByText("Gerar as sugestões diárias das linhas de cuidado")).toBeTruthy();
+    expect(within(panel).getByText("care_lines_suggest")).toBeTruthy();
+    expect(within(panel).getByText("todo dia às 6h45").getAttribute("title")).toBe("every day at 6:45am America/Sao_Paulo");
+  });
+
+  it("sem código (api antiga ou job fora do catálogo), segue com o nome técnico", async () => {
+    stubRoutes({ "/queues": { ...queues, recurring: [
+      { key: "ad_hoc", name: "ad_hoc", schedule: "every minute", lastAgo: "há 1 min", delayedMin: 0, status: "ok", adr: null }
+    ] } });
+    renderPanel(<Queues />);
+
+    expect(await screen.findByText("GenerateReportJob")).toBeTruthy();
+    const panel = screen.getByRole("region", { name: "Recurring tasks" });
+    expect(within(panel).getByText("ad_hoc")).toBeTruthy();
+    expect(within(panel).getByText("every minute")).toBeTruthy();
+  });
+});
+
 describe("Events (F-05.12)", () => {
   it("mostra o total, a retenção e o stream só com referências, com o carimbo", async () => {
     stubRoutes({ "/events": events });
@@ -141,6 +192,16 @@ describe("Events (F-05.12)", () => {
 });
 
 describe("Health", () => {
+  it("mostra as tarefas recorrentes com código, nome e agenda em português", async () => {
+    stubRoutes({ "/health": { ...health, recurring: catalogued.recurring } });
+    renderPanel(<Health />);
+
+    expect(await screen.findByText("LC-02")).toBeTruthy();
+    expect(screen.getByText("Gerar as sugestões diárias das linhas de cuidado")).toBeTruthy();
+    expect(screen.getByText("care_lines_suggest")).toBeTruthy();
+    expect(screen.getByText("todo dia às 6h45")).toBeTruthy();
+  });
+
   it("mostra o drift da projeção e carimba os KPIs", async () => {
     stubRoutes({ "/health": health });
     renderPanel(<Health />);
