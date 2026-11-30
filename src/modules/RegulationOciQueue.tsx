@@ -63,7 +63,7 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
       <div style={stack}>
         <p style={muted}>{OCI_QUEUE_NOTE}</p>
         <div style={row}>
-          <label style={fieldLabel}>Competência
+          <label style={fieldLabel}>Competência a gerar
             <select value={competence} style={inputStyle} onChange={(e) => { setCompetence(e.target.value); setNotice(null); }}>
               {competences.map((c) => <option key={c} value={c}>{competenceLabel(c)}</option>)}
             </select>

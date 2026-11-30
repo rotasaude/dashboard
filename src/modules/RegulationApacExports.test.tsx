@@ -16,7 +16,13 @@ import { TODAY26B, apacExport, apacUser } from "../test/regulationApacFixtures";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
-const UNITS = [ { id: "u2", name: "Ambulatório de Especialidades", kind: "ambulatory", active: true } ];
+const UNITS = [ { id: "u2", name: "Ambulatório de Especialidades", kind: "ambulatory", active: true },
+  { id: "u3", name: "Posto Central", kind: "ubs", active: true }, { id: "u9", name: "Unidade Antiga", kind: "ubs", active: false } ];
+async function choose(id = "u2") {
+  const sel = await screen.findByLabelText("Unidade") as HTMLSelectElement;
+  await screen.findByRole("option", { name: "Ambulatório de Especialidades" });
+  fireEvent.change(sel, { target: { value: id } });
+}
 
 function setup(roles: string[] = [ "billing_clerk" ]) {
   mocked(api.fetchCurrentSession).mockResolvedValue(apacUser(roles));
@@ -33,6 +39,7 @@ beforeEach(() => {
 describe("RegulationApacExports", () => {
   it("lista e baixar: nome do api ou por competência", async () => {
     setup();
+    await choose();
     expect(await screen.findByText("3")).not.toBeNull();
     expect(screen.getByText("Dr. Caio Regulador")).not.toBeNull();
     const sha = screen.getByText("a".repeat(16));
@@ -48,9 +55,30 @@ describe("RegulationApacExports", () => {
     await waitFor(() => expect(saveFile).toHaveBeenLastCalledWith({ filename: null }, "apac-202612-v1.txt"));
   });
 
+  it("sem unidade escolhida: nada lido nem gerado; unidade inativa não é oferecida", async () => {
+    setup();
+    await screen.findByRole("option", { name: "Posto Central" });
+    expect(screen.queryByRole("option", { name: "Unidade Antiga" })).toBeNull();
+    expect((screen.getByLabelText("Unidade") as HTMLSelectElement).value).toBe("");
+    expect(screen.getByRole("option", { name: "escolha…" })).not.toBeNull();
+    expect((screen.getByRole("button", { name: "Gerar remessa" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.listApacExports).not.toHaveBeenCalled();
+    expect(api.createApacExport).not.toHaveBeenCalled();
+  });
+
+  it("outra unidade: lista e gera para ela", async () => {
+    setup();
+    await choose("u3");
+    await waitFor(() => expect(api.listApacExports).toHaveBeenCalledWith({ healthUnitId: "u3", competence: "202612" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerar remessa" }));
+    expect(screen.getByText("Gerar remessa de 12/2026 para Posto Central")).not.toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(api.createApacExport).toHaveBeenCalledWith("u3", "202612"));
+  });
+
   it("competência: a corrente e as passadas, sem as seguintes", async () => {
     setup();
-    await screen.findByText("3");
+    await screen.findByLabelText("Competência");
     const options = Array.from((screen.getByLabelText("Competência") as HTMLSelectElement).options).map((o) => o.value);
     expect(options[0]).toBe("202612");
     expect(options).toHaveLength(13);
@@ -58,9 +86,11 @@ describe("RegulationApacExports", () => {
 
   it("gerar: step-up, um pedido e releitura", async () => {
     setup();
+    await choose();
     await screen.findByText("3");
     fireEvent.click(screen.getByRole("button", { name: "Gerar remessa" }));
     expect(screen.getByText(/OCI concluídas/)).not.toBeNull();
+    expect(screen.getByText("Gerar remessa de 12/2026 para Ambulatório de Especialidades")).not.toBeNull();
     const confirm = await screen.findByRole("button", { name: "Confirmar" });
     const reads = mocked(api.listApacExports).mock.calls.length;
     fireEvent.click(confirm); fireEvent.click(confirm);
@@ -72,6 +102,7 @@ describe("RegulationApacExports", () => {
   it.each([ [ "settings_missing" ], [ "nothing_to_export" ], [ "not_own_provider" ] ])("recusa %s: a frase", async (code) => {
     mocked(api.createApacExport).mockRejectedValue(new ApiError(409, { error: code }, "x"));
     setup();
+    await choose();
     await screen.findByText("3");
     fireEvent.click(screen.getByRole("button", { name: "Gerar remessa" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));

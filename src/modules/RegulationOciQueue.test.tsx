@@ -64,6 +64,15 @@ describe("RegulationOciQueue", () => {
     expect(screen.getByRole("button", { name: "Gerar agora" })).not.toBeNull();
   });
 
+  it("a competência do select é a que vai gerar", async () => {
+    setup();
+    await screen.findByText("b".repeat(16));
+    fireEvent.change(screen.getByLabelText("Competência a gerar"), { target: { value: "202611" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gerar agora" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(api.createOciQueueExport).toHaveBeenCalledWith("202611"));
+  });
+
   it("só o admin", async () => {
     setup([ "billing_clerk" ]);
     expect(await screen.findByText(REGULATION_NO_ROLE)).not.toBeNull();

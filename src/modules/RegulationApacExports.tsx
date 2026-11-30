@@ -43,8 +43,9 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const units = useQuery({ queryKey: [ UNITS_KEY ], queryFn: listAllUnits, ...STATIC_QUERY });
-  const list = units.data ?? [];
-  const unitId = chosen || list[0]?.id || "";
+  const list = (units.data ?? []).filter((u) => u.active);
+  const unitId = list.some((u) => u.id === chosen) ? chosen : "";
+  const unitName = list.find((u) => u.id === unitId)?.name ?? "";
   const exports = useQuery({
     queryKey: [ APAC_EXPORTS_KEY, unitId, competence ],
     queryFn: () => listApacExports({ healthUnitId: unitId, competence }),
@@ -74,6 +75,7 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
         <div style={row}>
           <label style={fieldLabel}>Unidade
             <select value={unitId} style={inputStyle} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}>
+              <option value="">escolha…</option>
               {list.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
           </label>
@@ -94,7 +96,7 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
         {generating && (
           <SensitiveAction
             key={`${unitId}-${competence}`}
-            title={`Gerar remessa de ${competenceLabel(competence)}`}
+            title={`Gerar remessa de ${competenceLabel(competence)} para ${unitName}`}
             description={APAC_GENERATE_NOTE}
             requiresStepUp
             run={async () => {
