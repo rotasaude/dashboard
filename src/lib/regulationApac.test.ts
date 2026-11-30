@@ -7,7 +7,7 @@ import {
   fpoFileProblem, fpoHeaderProblem, fpoLineProblems, fpoRowErrorText, fpoStatusLabel, isLaudoKind, isStale, kindLabel, kindLongLabel, kindOf,
   laudoBody, laudoDraftFrom, laudoFieldOf, laudoProblems, levelLabel, momentLabel, ociAlarms, ociCloseError, ociProgress, optionLabel, outcomeLabel,
   performedLabel, procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, rangeBody, rangeFieldOf, rangeProblems, fifthDigitLabel,
-  apacFieldText, namedCode, regulationApacError, sigtapOf, stageLabel, stageTone
+  apacFieldText, fpoFieldOf, namedCode, regulationApacError, sigtapOf, stageLabel, stageTone
 } from "./regulationApac";
 import { STALE_TEXT, regulationError } from "./regulation";
 import { REGULATION_APAC_DISABLED } from "./regulationApacErrors";
@@ -193,6 +193,31 @@ describe("FPO", () => {
     expect(fpoLineProblems({ competence: "202612", level: "group", code: "04", financing: "faec", faecProgram: "0001", quantity: "1", amount: "10,00" })
       .map((p) => p.text)).toEqual([ "a linha FAEC é só por procedimento" ]);
     expect(fpoHeaderProblem(`﻿${FPO_IMPORT_HEADER}\r`)).toBeNull(); expect(fpoHeaderProblem(FPO_IMPORT_HEADER.replace(/;/g, ","))).not.toBeNull();
+  });
+  it("fpoFieldOf: o path (ou o código) da recusa vira o campo da linha", () => {
+    const map: [ string, string ][] = [
+      [ "competence", "competence" ], [ "care_provider_id", "provider" ], [ "level", "level" ], [ "code", "code" ], [ "financing", "financing" ],
+      [ "faec_program", "faecProgram" ], [ "quantity", "quantity" ], [ "amount_cents", "amount" ], [ "complement_cents_per_unit", "complement" ]
+    ];
+    for (const [ path, field ] of map) expect(fpoFieldOf(err(422, { error: "invalid_request", path })), path).toBe(field);
+    expect(fpoFieldOf(err(422, { error: "invalid_faec_program" }))).toBe("faecProgram");
+    expect(fpoFieldOf(err(422, { error: "faec_not_procedure" }))).toBe("financing");
+    expect(fpoFieldOf(err(422, { error: "invalid_request", path: "zzz" }))).toBeNull();
+    expect(fpoFieldOf(err(422, { error: "invalid_request" }))).toBeNull();
+    expect(fpoFieldOf(err(409, { error: "duplicate_fpo_line" }))).toBeNull();
+    expect(fpoFieldOf(new TypeError("x"))).toBeNull();
+    expect(fpoFieldOf(err(422, { error: "invalid_request", path: "toString" }))).toBeNull();
+  });
+  it("valor e complemento nunca aparecem crus na recusa", () => {
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "amount_cents" }))).toBe("confira o campo: valor");
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "complement_cents_per_unit" }))).toBe("confira o campo: complemento por unidade");
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "level" }))).toBe("confira o campo: nível");
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "code" }))).toBe("confira o campo: código");
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "financing" }))).toBe("confira o campo: financiamento");
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "competence" }))).toBe("confira o campo: competência");
+    expect(regulationApacError(err(422, { error: "invalid_request", path: "faec_program" }))).toBe("escolha o programa FAEC da lista");
+    expect(regulationApacError(err(422, { error: "invalid_faec_program" }))).toBe("programa FAEC fora da lista da SIGTAP");
+    expect(regulationApacError(err(422, { error: "faec_not_procedure" }))).toBe("a linha FAEC é só por procedimento");
   });
   it("cabeçalho de 9 colunas com o complemento", () => {
     expect(FPO_IMPORT_HEADER).toBe("competencia;cnes;nivel;codigo;financiamento;programa_faec;quantidade;valor;complemento_unitario");

@@ -299,7 +299,28 @@ export interface FpoDraft {
   // B3: complemento por unidade (Q9); vazio = 0.
   complement?: string;
 }
-export type FpoField = "competence" | "code" | "faecProgram" | "financing" | "quantity" | "amount" | "complement";
+export type FpoField = "competence" | "provider" | "level" | "code" | "faecProgram" | "financing" | "quantity" | "amount" | "complement";
+
+// Tabela única: o `path` do `invalid_request` do api (nomes do contrato) → o campo da linha. Ajuste só aqui.
+const FPO_PATH_FIELD: Record<string, FpoField> = {
+  competence: "competence", care_provider_id: "provider", level: "level", code: "code", financing: "financing", faec_program: "faecProgram",
+  quantity: "quantity", amount_cents: "amount", complement_cents_per_unit: "complement"
+};
+// Recusas por código (sem `path`) que também apontam um campo.
+const FPO_CODE_FIELD: Record<string, FpoField> = { invalid_faec_program: "faecProgram", faec_not_procedure: "financing" };
+// Rótulo do campo na frase "confira o campo: <rótulo>" (o que o 26a ainda não nomeia).
+const FPO_PATH_LABEL: Record<string, string> = {
+  competence: "competência", level: "nível", code: "código", financing: "financiamento", amount_cents: "valor",
+  complement_cents_per_unit: "complemento por unidade"
+};
+
+export function fpoFieldOf(err: unknown): FpoField | null {
+  if (!(err instanceof ApiError)) return null;
+  const code = errorCode(err);
+  if (code && has(FPO_CODE_FIELD, code)) return FPO_CODE_FIELD[code];
+  const path = (err.body as { path?: unknown } | null)?.path;
+  return code === "invalid_request" && typeof path === "string" && has(FPO_PATH_FIELD, path) ? FPO_PATH_FIELD[path] : null;
+}
 
 const FAEC_ONLY_PROCEDURE = "a linha FAEC é só por procedimento";
 const AMOUNT_TEXT = "valor com vírgula, maior ou igual a zero";
@@ -421,8 +442,11 @@ export function regulationApacError(err: unknown): string {
     if (/^procedures(\[\d+\])?\.quantity$/.test(path)) return "quantidade inteira de 1 a 999";
     if (path.startsWith("procedures")) return "confira o campo: procedimentos";
     if (has(RANGE_FIELD, path)) return `confira o campo: ${RANGE_FIELD[path]}`;
+    if (has(FPO_PATH_LABEL, path)) return `confira o campo: ${FPO_PATH_LABEL[path]}`;
     return regulationError(err);
   }
+  // As duas recusas da linha FAEC dizem a frase da linha da planilha (uma fonte só: `FPO_ROW_ERRORS`).
+  if (code && has(FPO_CODE_FIELD, code)) return fpoRowErrorText(code);
   return regulationApacErrorText(code) ?? regulationError(err);
 }
 
