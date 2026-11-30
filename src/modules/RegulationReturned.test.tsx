@@ -10,7 +10,7 @@ import { RegulationReturned } from "./RegulationReturned";
 import { STALE_TEXT } from "../lib/regulation";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { regRequest, regUser } from "../test/regulationFixtures";
-import { apacUser, laudo, ociRequest } from "../test/regulationApacFixtures";
+import { apacRequest, apacUser, laudo, ociRequest, procedures } from "../test/regulationApacFixtures";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -260,6 +260,20 @@ describe("RegulationReturned", () => {
         procedures: [ { sigtap_code: "0901010014", role: "principal", quantity: 1 }, { sigtap_code: "0301010072", role: "secondary", quantity: 1 },
           { sigtap_code: "0211020036", role: "secondary", quantity: 1 } ]
       }));
+    });
+
+    it("Q32: o complemento de uma APAC manda a lista inteira de procedimentos, com o secundário lido", async () => {
+      const principal = { ...procedures()[0], sigtap_code: "0405050372", name: "Facoemulsificação com implante de lente intra-ocular dobrável" };
+      const apac = apacRequest({ status: "returned", version: 4, events: RETURNED.events,
+        procedures: [ principal, { ...procedures()[2], id: "rp9", sigtap_code: "0211060011", name: "Biometria ultrassônica" } ] });
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ apac ]));
+      renderWithProviders(<RegulationReturned />);
+      fireEvent.click(await screen.findByRole("button", { name: "Complementar" }));
+      expect(within(screen.getByRole("listitem", { name: "secundário 1" })).getByText("Biometria ultrassônica")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenCalledWith("rr1", expect.objectContaining({
+        procedures: [ { sigtap_code: "0405050372", role: "principal", quantity: 1 }, { sigtap_code: "0211060011", role: "secondary", quantity: 1 } ]
+      })));
     });
 
     it("colega da mesma unidade (Q25): a linha vem sem o laudo; o formulário não o mostra nem o envia", async () => {

@@ -104,6 +104,14 @@ describe("ConsultationWorkspace — regulação (módulo 26a)", () => {
     expect(screen.queryByRole("region", { name: "Pedidos de regulação" })).toBeNull();
   });
 
+  it("26b: na consulta finalizada (adendo), com o interruptor ligado, o pedido oferece o Instrumento", async () => {
+    mocked(api.listConsultationRegulationRequests).mockResolvedValue([]);
+    await open([ "clinical_record", "care_regulation", "care_regulation_apac" ], "225142", finalized(author));
+    fireEvent.click(await screen.findByRole("button", { name: "Pedir regulação" }));
+    fireEvent.click(screen.getByLabelText("Procedimento"));
+    expect(screen.getByRole("group", { name: "Instrumento" })).not.toBeNull();
+  });
+
   it("consulta finalizada com rascunho: aparece como não enviado, editável", async () => {
     mocked(api.listConsultationRegulationRequests).mockResolvedValue([ regRequest({ status: "draft", requested_at: null, due_on: null }) ]);
     await open([ "clinical_record", "care_regulation" ], "225142", finalized(author));

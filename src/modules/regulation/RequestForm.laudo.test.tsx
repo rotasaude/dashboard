@@ -19,6 +19,7 @@ const JUST = "Baixa de acuidade visual progressiva há 1 ano, sem melhora com le
 const SUMMARY = "Catarata senil, baixa AV.";   // 25 caracteres
 const CONSULTA: RegulationTarget = { type: "procedure", code: "0301010072", name: "Consulta médica em atenção especializada", group: null, nurse_allowed: false };
 const ECG: RegulationTarget = { type: "procedure", code: "0211020036", name: "Eletrocardiograma", group: null, nurse_allowed: false };
+const TELE: RegulationTarget = { type: "procedure", code: "0301010307", name: "Teleconsulta médica na atenção especializada", group: null, nurse_allowed: false };
 const BY_KIND: Record<string, RegulationTarget[]> = { apac: [ CATARATA ], oci: [ OCI_CARDIO ], aih: [ COLECISTO ] };
 
 describe("RequestForm — pedido por laudo (26b)", () => {
@@ -27,7 +28,8 @@ describe("RequestForm — pedido por laudo (26b)", () => {
     mocked(api.searchRegulationTargets).mockReset()
       .mockImplementation(async (_q: string, _type: string, kind?: string) => (kind && BY_KIND[kind] ? BY_KIND[kind] : [ ECO_BPA ]));
     mocked(api.getApacOptions).mockReset().mockResolvedValue(apacOptions());
-    mocked(api.listCompatibleTargets).mockReset().mockResolvedValue([ CONSULTA, ECG ]);
+    // O principal volta na lista do api de propósito: a tela o tira (Q33), como os já escolhidos.
+    mocked(api.listCompatibleTargets).mockReset().mockResolvedValue([ CONSULTA, ECG, TELE, OCI_CARDIO ]);
   });
   const mount = (over: Partial<Parameters<typeof RequestForm>[0]> = {}) => {
     const onSubmit = vi.fn(async (_body: RegulationRequestInput) => undefined);
@@ -104,15 +106,40 @@ describe("RequestForm — pedido por laudo (26b)", () => {
     expect(doctor.onSubmit).not.toHaveBeenCalled();
     cleanup();
 
-    mocked(api.searchRegulationTargets).mockResolvedValue([ { ...CATARATA, nurse_allowed: true } ]);
-    const nurse = mount({ cbo: "223505", cid10Allowed: false });
+    const empty = mount();
     instrument("APAC (laudo)");
     await pick("faco", /Facoemulsificação/);
     text("Resumo clínico (laudo)", SUMMARY); text("Justificativa", JUST); text("Cor de risco sugerida", "blue");
     save();
     expect(await screen.findByText("o pedido por laudo exige o CID-10 principal")).not.toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText("CID-10 principal"));
-    expect(nurse.onSubmit).not.toHaveBeenCalled();
+    expect(empty.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("Q34: só quem registra CID na consulta pede por laudo; os outros ficam no BPA do 26a", async () => {
+    mocked(api.searchRegulationTargets).mockResolvedValue([ ECO ]);
+    const nurse = mount({ cbo: "223505", cid10Allowed: false });
+    fireEvent.click(screen.getByLabelText("Procedimento"));
+    expect(screen.queryByRole("group", { name: "Instrumento" })).toBeNull();
+    expect(screen.queryByLabelText("APAC (laudo)")).toBeNull();
+    await pick("eco", /Ecocardiografia/);
+    expect(mocked(api.searchRegulationTargets)).toHaveBeenLastCalledWith("eco", "procedure");
+    text("CIAP-2", "k86"); text("Justificativa", JUST); text("Cor de risco sugerida", "blue");
+    save();
+    await waitFor(() => expect(nurse.onSubmit.mock.calls[0][0]).toEqual({ type: "procedure", target_code: ECO.code, ciap2: "K86", justification: JUST,
+      suggested_color: "blue" }));
+  });
+
+  it("Q34: a recusa cid10_not_allowed_for_cbo (laudo.cid10) fica abaixo do CID-10 principal", async () => {
+    const { onSubmit } = mount();
+    instrument("APAC (laudo)");
+    await pick("faco", /Facoemulsificação/);
+    common();
+    onSubmit.mockRejectedValueOnce(new ApiError(422, { error: "cid10_not_allowed_for_cbo", path: "laudo.cid10" }, "x"));
+    save();
+    const phrase = await screen.findByText("sua ocupação não pode usar CID-10 — use o CIAP-2");
+    expect(screen.getByLabelText("CID-10 principal").compareDocumentPosition(phrase) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("OCI: secundários conferidos antes e recusa do api na linha certa", async () => {
@@ -123,16 +150,19 @@ describe("RequestForm — pedido por laudo (26b)", () => {
     expect(screen.getByText("Secundários previstos")).not.toBeNull();
     expect(screen.getByText("Pelo menos 2 secundários, um deles consulta ou teleconsulta. O regulador marca cada um como realizado.")).not.toBeNull();
     await addSecondary(/Consulta médica/);
-    expect(mocked(api.listCompatibleTargets)).toHaveBeenCalledWith("0901010014");
+    expect(mocked(api.listCompatibleTargets)).toHaveBeenCalledWith("0901010014", null, 50);
     save();
     expect(await screen.findByText("a OCI precisa de pelo menos 2 procedimentos secundários")).not.toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
 
     await addSecondary(/Eletrocardiograma/);
-    await addSecondary(/Consulta médica/);
-    save();
-    expect(within(await screen.findByRole("listitem", { name: "secundário 3" })).getByText("este procedimento já está no pedido")).not.toBeNull();
-    expect(onSubmit).not.toHaveBeenCalled();
+    // Q33: o principal e os já escolhidos não voltam na lista; lista que não veio cheia, sem busca.
+    fireEvent.click(screen.getByRole("button", { name: "Acrescentar secundário" }));
+    const offered = await screen.findByRole("list", { name: "secundários compatíveis" });
+    expect(within(offered).getAllByRole("button").map((b) => b.textContent)).toEqual([ "03.01.01.030-7 Teleconsulta médica na atenção especializada" ]);
+    expect(screen.queryByLabelText("Buscar secundário")).toBeNull();
+    expect(mocked(api.listCompatibleTargets)).toHaveBeenLastCalledWith("0901010014", null, 50);
+    fireEvent.click(within(offered).getByRole("button"));
 
     fireEvent.click(within(screen.getByRole("listitem", { name: "secundário 3" })).getByRole("button", { name: "Retirar" }));
     text("Quantidade do secundário 2", "2,5");
@@ -184,20 +214,47 @@ describe("RequestForm — pedido por laudo (26b)", () => {
     text("Caráter da internação", "elective");
     expect(await screen.findByRole("option", { name: "Cirúrgico" })).not.toBeNull();
     text("Clínica", "01");
+    // Q32: AIH aceita secundários (sem a regra e a frase da OCI).
+    expect(screen.queryByText(/^Pelo menos 2 secundários/)).toBeNull();
+    await addSecondary(/Eletrocardiograma/);
     save();
     await waitFor(() => expect(onSubmit.mock.calls[0][0]).toMatchObject({ authorization_kind: "aih",
-      laudo: { clinical_summary: SUMMARY, character: "elective", clinic: "01" }, procedures: [ { sigtap_code: COLECISTO.code, role: "principal", quantity: 1 } ] }));
+      laudo: { clinical_summary: SUMMARY, character: "elective", clinic: "01" },
+      procedures: [ { sigtap_code: COLECISTO.code, role: "principal", quantity: 1 }, { sigtap_code: ECG.code, role: "secondary", quantity: 1 } ] }));
+    expect(mocked(api.listCompatibleTargets)).toHaveBeenCalledWith(COLECISTO.code, null, 50);
   });
 
-  it("trocar o instrumento limpa o alvo e o laudo", async () => {
+  it("Q33: a lista cheia (50) mostra a busca, que relê com q", async () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => ({ ...CONSULTA, code: `03010100${String(10 + i)}`, name: `Procedimento ${i + 1}` }));
+    mocked(api.listCompatibleTargets).mockImplementation(async (_p: string, q?: string | null) => (q ? [ ECG ] : fifty));
+    mount();
+    instrument("APAC (laudo)");
+    await pick("faco", /Facoemulsificação/);
+    fireEvent.click(screen.getByRole("button", { name: "Acrescentar secundário" }));
+    expect(within(await screen.findByRole("list", { name: "secundários compatíveis" })).getAllByRole("button")).toHaveLength(50);
+    text("Buscar secundário", "eletro");
+    await waitFor(() => expect(mocked(api.listCompatibleTargets)).toHaveBeenLastCalledWith("0405050372", "eletro", 50));
+    const list = await screen.findByRole("list", { name: "secundários compatíveis" });
+    await waitFor(() => expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual([ "02.11.02.003-6 Eletrocardiograma" ]));
+    fireEvent.click(within(list).getByRole("button"));
+    expect(within(screen.getByRole("listitem", { name: "secundário 1" })).getByText("Eletrocardiograma")).not.toBeNull();
+  });
+
+  it("trocar o instrumento limpa o alvo, o laudo, os secundários e a quantidade do principal", async () => {
     mount();
     instrument("APAC (laudo)");
     await pick("faco", /Facoemulsificação/);
     text("Resumo clínico (laudo)", SUMMARY);
+    text("Quantidade do principal", "3");
+    await addSecondary(/Eletrocardiograma/);
+    expect(screen.getAllByRole("listitem", { name: /^secundário / })).toHaveLength(1);
     fireEvent.click(screen.getByLabelText("OCI (cuidado integrado)"));
     expect(screen.queryByText(/Facoemulsificação/)).toBeNull();
     expect(screen.getByLabelText("Especialidade ou procedimento")).not.toBeNull();
     expect((screen.getByLabelText("Resumo clínico (laudo)") as HTMLTextAreaElement).value).toBe("");
+    await pick("oci", /OCI avaliação/);
+    expect((screen.getByLabelText("Quantidade do principal") as HTMLInputElement).value).toBe("1");
+    expect(screen.queryAllByRole("listitem", { name: /^secundário / })).toHaveLength(0);
   });
 
   it("o laudo nunca vai a chave de cache", async () => {

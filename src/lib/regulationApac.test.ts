@@ -110,6 +110,8 @@ describe("laudo", () => {
     expect(at("laudo.clinic")).toBe("clinic");
     expect(at("cid10")).toBe("cid10");
     expect(at("cid10", "diagnosis_required")).toBe("cid10");
+    // Q34: o api recusa quem não pode registrar CID com `cid10_not_allowed_for_cbo`, path `laudo.cid10`: cai no CID-10 principal.
+    expect(at("laudo.cid10", "cid10_not_allowed_for_cbo")).toBe("cid10");
     expect(at("laudo.other")).toBeNull();
     expect(at("procedures[1]")).toBeNull();
     expect(at(undefined)).toBeNull();

@@ -4,7 +4,8 @@
 // (`requestProblem`) e o corpo (`requestBody`). A recusa do api aparece no formulário, que mantém o que foi digitado.
 // Módulo 26b (`apac`): no tipo "Procedimento", o "Instrumento" (BPA, APAC, OCI, AIH). Por laudo, o rascunho do laudo e dos
 // procedimentos fica num estado próprio (`ApacDraft`, B4), ao lado do `RequestDraft` do 26a, que não muda; o CID-10 vira o
-// "CID-10 principal", obrigatório para todo CBO (Q6). Sem `apac`, ou na especialidade, o formulário é o do 26a.
+// "CID-10 principal", obrigatório (Q6). Q34: só quem registra CID na consulta (`cid10Allowed`, o `cid10_allowed_for_cbo` do api) vê os
+// instrumentos por laudo; o complemento segue o instrumento do pedido. Sem `apac`, ou na especialidade, o formulário é o do 26a.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorCode, getApacOptions, type AuthorizationKind, type RegulationRequestInput, type RegulationType, type RiskColor } from "../../lib/api";
@@ -67,7 +68,7 @@ export function RequestForm({
   const kept = complement && start.cid10.trim() !== "";
   const keptReadOnly = cid10IsKept(rule, kept);
 
-  const apacProcedure = apac && draft.type === "procedure";
+  const apacProcedure = apac && draft.type === "procedure" && (complement || cid10Allowed);
   const kind: AuthorizationKind = apacProcedure ? apacDraft.kind : "bpa";
   const byLaudo = isLaudoKind(kind);
   const withLaudo = byLaudo && !foreignLaudo;
@@ -100,7 +101,7 @@ export function RequestForm({
   function laudoCheck(): { first: HTMLElement | null; found: boolean } {
     const lp = withLaudo ? laudoProblems(apacDraft.laudo, kind, cidReadOnly ? start.cid10 : draft.cid10) : [];
     const principal = draft.target?.code ?? "";
-    const pp: RowProblem[] = withLaudo ? proceduresProblems(kind, principal, kind === "oci" ? apacDraft.procedures : []) : [];
+    const pp: RowProblem[] = withLaudo ? proceduresProblems(kind, principal, apacDraft.procedures) : [];
     if (withLaudo && quantityOf(apacDraft.principalQty) === null) pp.unshift({ index: 0, text: "quantidade inteira de 1 a 999" });
     const byField: LaudoProblems = {};
     for (const p of lp) byField[p.field] ??= p.text;
@@ -139,7 +140,8 @@ export function RequestForm({
           ...body, authorization_kind: kind,
           ...(withLaudo && {
             laudo: laudoBody(apacDraft.laudo, kind),
-            procedures: proceduresBody(target, apacDraft.principalQty, kind === "oci" ? apacDraft.procedures : [])
+            // Q32: a lista inteira, em todo pedido por laudo (editar e complementar nunca mandam menos do que leram).
+            procedures: proceduresBody(target, apacDraft.principalQty, apacDraft.procedures)
           })
         });
       }
@@ -230,7 +232,7 @@ export function RequestForm({
       {byLaudo && foreignLaudo && <p style={muted}>o laudo deste pedido é de outro profissional: o complemento mantém o laudo como está</p>}
       {withLaudo && draft.target && (
         <ProceduresField kind={kind} principal={draft.target} principalQty={apacDraft.principalQty} lines={apacDraft.procedures} problems={rowErrors}
-          onChange={(l) => setApac("procedures", l)} onPrincipalQty={(q) => setApac("principalQty", q)} fieldRef={rowField} />
+          delayMs={delayMs} onChange={(l) => setApac("procedures", l)} onPrincipalQty={(q) => setApac("principalQty", q)} fieldRef={rowField} />
       )}
       <label style={fieldLabel}>
         Justificativa

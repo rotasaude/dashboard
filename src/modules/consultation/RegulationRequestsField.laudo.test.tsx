@@ -9,11 +9,12 @@ vi.mock("../../lib/api", async (importOriginal) => ({ ...(await importOriginal<t
 import * as api from "../../lib/api";
 import { ApiError, type SignatureFile } from "../../lib/api";
 import { RegulationRequestsField } from "./RegulationRequestsField";
+import { LAUDO_POPUP_BLOCKED } from "../regulation/openGuide";
 import { renderWithProviders } from "../../test/campaignFixtures";
 import { regRequest } from "../../test/regulationFixtures";
-import { apacOptions, apacUser, laudo, ociRequest } from "../../test/regulationApacFixtures";
+import { apacOptions, apacRequest, apacUser, laudo, ociRequest, procedures } from "../../test/regulationApacFixtures";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const fakeWindow = () => ({ opener: {}, location: { href: "" }, close: vi.fn() }) as unknown as Window;
 
@@ -41,7 +42,9 @@ describe("RegulationRequestsField — pedido por laudo (26b)", () => {
   it("Laudo em PDF abre o laudo numa janela só, mesmo no duplo clique", async () => {
     mocked(api.listConsultationRegulationRequests).mockResolvedValue([ ociRequest({ status: "authorized" }) ]);
     const open = vi.spyOn(window, "open").mockImplementation(() => fakeWindow());
-    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+    class FakeURL extends URL {}
+    Object.assign(FakeURL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+    vi.stubGlobal("URL", FakeURL);
     let resolve: (f: SignatureFile) => void = () => undefined;
     mocked(api.fetchRegulationLaudoPdf).mockReturnValue(new Promise<SignatureFile>((r) => { resolve = r; }));
     mount();
@@ -62,6 +65,15 @@ describe("RegulationRequestsField — pedido por laudo (26b)", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Laudo em PDF" }));
     expect((await screen.findByRole("alert")).textContent).toBe("laudo não encontrado");
+  });
+
+  it("janela bloqueada: a frase do pop-up do laudo, sem buscar o PDF", async () => {
+    mocked(api.listConsultationRegulationRequests).mockResolvedValue([ ociRequest({ status: "authorized" }) ]);
+    vi.spyOn(window, "open").mockReturnValue(null);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Laudo em PDF" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(LAUDO_POPUP_BLOCKED);
+    expect(mocked(api.fetchRegulationLaudoPdf)).not.toHaveBeenCalled();
   });
 
   it("marcador da assinatura do laudo; no papel, a frase de imprimir e assinar à mão", async () => {
@@ -96,6 +108,23 @@ describe("RegulationRequestsField — pedido por laudo (26b)", () => {
       authorization_kind: "oci", laudo: { clinical_summary: laudo().clinical_summary, findings: "ECG com alteração de ST" },
       procedures: [ { sigtap_code: "0901010014", role: "principal", quantity: 1 }, { sigtap_code: "0301010072", role: "secondary", quantity: 1 },
         { sigtap_code: "0211020036", role: "secondary", quantity: 1 } ]
+    })));
+  });
+
+  it("Q32: o rascunho APAC com 1 secundário, editado, mantém o secundário", async () => {
+    const principal = { ...procedures()[0], sigtap_code: "0405050372", name: "Facoemulsificação com implante de lente intra-ocular dobrável" };
+    const draft = apacRequest({ status: "draft", requested_at: null, due_on: null,
+      procedures: [ principal, { ...procedures()[2], id: "rp9", sigtap_code: "0211060011", name: "Biometria ultrassônica" } ] });
+    mocked(api.listConsultationRegulationRequests).mockResolvedValue([ draft ]);
+    mocked(api.updateRegulationRequest).mockResolvedValue(draft);
+    mount({ mode: "draft", onOpenGuide: undefined });
+    fireEvent.click(await screen.findByRole("button", { name: /^Editar o pedido de Facoemulsificação/ }));
+    expect((screen.getByLabelText("APAC (laudo)") as HTMLInputElement).checked).toBe(true);
+    expect(within(screen.getByRole("listitem", { name: "secundário 1" })).getByText("Biometria ultrassônica")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar pedido" }));
+    await waitFor(() => expect(mocked(api.updateRegulationRequest)).toHaveBeenCalledWith("cs1", "rr1", expect.objectContaining({
+      authorization_kind: "apac",
+      procedures: [ { sigtap_code: "0405050372", role: "principal", quantity: 1 }, { sigtap_code: "0211060011", role: "secondary", quantity: 1 } ]
     })));
   });
 });

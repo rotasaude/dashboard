@@ -160,7 +160,9 @@ export function laudoProblems(d: LaudoDraft, kind: string, cid10: string): { fie
 // O `path` da recusa do api (`laudo.<campo>` ou `cid10`) → o campo do formulário, para a frase ficar abaixo dele.
 const LAUDO_PATH: Record<string, LaudoField | "cid10"> = {
   "laudo.clinical_summary": "summary", "laudo.cid_secondary": "cidSecondary", "laudo.findings": "findings",
-  "laudo.character": "character", "laudo.clinic": "clinic", cid10: "cid10"
+  "laudo.character": "character", "laudo.clinic": "clinic", cid10: "cid10",
+  // Q34: `cid10_not_allowed_for_cbo` (quem não registra CID na consulta não pede por laudo) vem com este path.
+  "laudo.cid10": "cid10"
 };
 export function laudoFieldOf(err: unknown): LaudoField | "cid10" | null {
   const path = err instanceof ApiError ? (err.body as { path?: unknown } | null)?.path : null;

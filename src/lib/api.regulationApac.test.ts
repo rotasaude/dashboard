@@ -46,6 +46,13 @@ describe("cliente da regulação por laudo (26b)", () => {
     expect((await listCompatibleTargets("0901010014")).length).toBe(1);
     expect([ urlOf(0).pathname, Object.fromEntries(urlOf(0).searchParams) ]).toEqual([ "/regulation/targets/compatible", { principal: "0901010014", limit: "20" } ]);
     expect(await listCompatibleTargets("0901010014")).toEqual([]);
+    // Q33: `q` (código ou nome) só quando não está vazio; `limit` até 50.
+    await listCompatibleTargets("0901010014", "eletro", 50);
+    expect(Object.fromEntries(urlOf(2).searchParams)).toEqual({ principal: "0901010014", q: "eletro", limit: "50" });
+    await listCompatibleTargets("0901010014", "  ", 50);
+    expect(Object.fromEntries(urlOf(3).searchParams)).toEqual({ principal: "0901010014", limit: "50" });
+    await listCompatibleTargets("0901010014", null);
+    expect(Object.fromEntries(urlOf(4).searchParams)).toEqual({ principal: "0901010014", limit: "20" });
   });
 
   it("prévia, autorização com financiamento, fonte orçamentária e acima do teto", async () => {

@@ -4940,9 +4940,12 @@ export interface ApacExport {
 }
 export interface OciQueueExport { id: string; competence: string; rows: number; sha256: string; version: number; generated_at: string }
 
-// Secundários compatíveis com o principal (Q28/Q24): mesma autenticação e mesmo limite da busca de alvo.
-export async function listCompatibleTargets(principal: string): Promise<RegulationTarget[]> {
-  const p = new URLSearchParams({ principal, limit: "20" });
+// Secundários compatíveis com o principal (Q28/Q24): mesma autenticação da busca de alvo. Q33: `q` (código ou nome) só quando não está
+// vazio; `limit` até 50 (padrão 20 no api).
+export async function listCompatibleTargets(principal: string, q?: string | null, limit = 20): Promise<RegulationTarget[]> {
+  const p = new URLSearchParams({ principal });
+  if (q && q.trim()) p.set("q", q.trim());
+  p.set("limit", String(limit));
   return (await jsonFetch<{ targets?: RegulationTarget[] }>(withQuery(regPath("targets", "compatible"), p))).targets ?? [];
 }
 

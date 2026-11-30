@@ -11,13 +11,18 @@ import { regulationApacError } from "../../lib/regulationApac";
 export const POPUP_BLOCKED = "o navegador bloqueou a janela nova — permita janelas deste site para ver a guia";
 export const GUIDE_NOT_FOUND = "guia não encontrada";
 export const LAUDO_NOT_FOUND = "laudo não encontrado";
+// Sem variante aprovada "…para ver o laudo": fica a frase da guia até o coordenador aprovar
+// "o navegador bloqueou a janela nova: permita janelas deste site para ver o laudo".
+export const LAUDO_POPUP_BLOCKED = POPUP_BLOCKED;
 const BLOB_TTL_MS = 60_000;
 
 export type GuideOutcome = { ok: true } | { ok: false; text: string };
 
-async function openPdf(fetchFile: () => Promise<SignatureFile>, notFound: string, errorText: (err: unknown) => string): Promise<GuideOutcome> {
+interface PdfTexts { popupBlocked: string; notFound: string; error(err: unknown): string }
+
+async function openPdf(fetchFile: () => Promise<SignatureFile>, texts: PdfTexts): Promise<GuideOutcome> {
   const win = window.open("", "_blank");
-  if (!win) return { ok: false, text: POPUP_BLOCKED };
+  if (!win) return { ok: false, text: texts.popupBlocked };
   try { win.opener = null; } catch { /* algumas janelas não deixam */ }
   try {
     const file = await fetchFile();
@@ -27,14 +32,14 @@ async function openPdf(fetchFile: () => Promise<SignatureFile>, notFound: string
     return { ok: true };
   } catch (err) {
     win.close();
-    return { ok: false, text: err instanceof ApiError && err.status === 404 ? notFound : errorText(err) };
+    return { ok: false, text: err instanceof ApiError && err.status === 404 ? texts.notFound : texts.error(err) };
   }
 }
 
 export function openGuide(id: string): Promise<GuideOutcome> {
-  return openPdf(() => fetchRegulationGuide(id), GUIDE_NOT_FOUND, regulationError);
+  return openPdf(() => fetchRegulationGuide(id), { popupBlocked: POPUP_BLOCKED, notFound: GUIDE_NOT_FOUND, error: regulationError });
 }
 
 export function openLaudo(id: string): Promise<GuideOutcome> {
-  return openPdf(() => fetchRegulationLaudoPdf(id), LAUDO_NOT_FOUND, regulationApacError);
+  return openPdf(() => fetchRegulationLaudoPdf(id), { popupBlocked: LAUDO_POPUP_BLOCKED, notFound: LAUDO_NOT_FOUND, error: regulationApacError });
 }
