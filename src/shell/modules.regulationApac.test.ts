@@ -26,6 +26,9 @@ describe("grupo Regulação: telas da regulação por laudo (módulo 26b)", () =
     expect(withMode(user([ "care_regulator" ]), null)).not.toContain("regulation-apac-review");
     expect(withMode(user([ "care_regulator" ]), "before")).toContain("regulation-oci");
   });
+  it("enquanto o momento carrega, a revisão continua no menu (a rota direta sobrevive)", () => {
+    expect(withMode(user([ "care_regulator" ]), "loading")).toContain("regulation-apac-review");
+  });
   it("withApacReviewMode devolve o mesmo objeto quando não há o que esconder", () => {
     const groups = navGroupsFor(user([ "care_regulator" ]));
     expect(withApacReviewMode(groups, "after")).toBe(groups);

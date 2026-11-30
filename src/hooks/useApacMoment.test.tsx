@@ -18,11 +18,17 @@ describe("useApacMoment", () => {
     const { result } = renderHook(() => useApacMoment(true, "u-1"), { wrapper });
     await waitFor(() => expect(result.current).toBe("after"));
   });
+  it("enquanto a leitura pende, devolve loading", async () => {
+    mocked(api.getApacSettings).mockReset().mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useApacMoment(true, "u-1"), { wrapper });
+    await waitFor(() => expect(mocked(api.getApacSettings)).toHaveBeenCalled());
+    expect(result.current).toBe("loading");
+  });
   it("leitura recusada dá null", async () => {
     mocked(api.getApacSettings).mockReset().mockRejectedValue(new Error("403"));
     const { result } = renderHook(() => useApacMoment(true, "u-1"), { wrapper });
     await waitFor(() => expect(mocked(api.getApacSettings)).toHaveBeenCalled());
-    expect(result.current).toBeNull();
+    await waitFor(() => expect(result.current).toBeNull());
   });
   it("desligado não lê", () => {
     mocked(api.getApacSettings).mockReset();
