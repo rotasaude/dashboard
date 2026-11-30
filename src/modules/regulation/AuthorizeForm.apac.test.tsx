@@ -10,6 +10,7 @@ import * as api from "../../lib/api";
 import { ApiError, type AuthorizationPreview, type RegulationRequest } from "../../lib/api";
 import { AuthorizeForm } from "./AuthorizeForm";
 import { REGULATION_APAC_ERRORS } from "../../lib/regulationApacErrors";
+import { QUOTA_EXHAUSTED_TEXT } from "../../lib/regulation";
 import { renderWithProviders } from "../../test/campaignFixtures";
 import { ECO, offer, regRequest } from "../../test/regulationFixtures";
 import {
@@ -60,7 +61,7 @@ describe("AuthorizeForm — autorização por laudo (26b)", () => {
     expect(pair("Saldo").getByText("R$ 10.000,00")).not.toBeNull();
     expect(pair("Linha da FPO").getByText("procedimento 04.05.05.037-2")).not.toBeNull();
     expect(pair("Competência").getByText("12/2026")).not.toBeNull();
-    expect(screen.getByText("Número da faixa 2")).not.toBeNull();
+    expect(screen.getByText("Número da faixa: geral (2)")).not.toBeNull();
     expect((screen.getByLabelText("Financiamento") as HTMLSelectElement).value).toBe("mac");
     expect(Array.from((screen.getByLabelText("Financiamento") as HTMLSelectElement).options).map((o) => o.value)).toEqual([ "mac", "faec", "credits" ]);
     // O laudo e o CID nunca entram na chave de cache.
@@ -311,5 +312,60 @@ describe("AuthorizeForm — autorização por laudo (26b)", () => {
     const financing = screen.getByLabelText("Financiamento") as HTMLSelectElement;
     expect(financing.value).toBe("fundo_x");
     expect(financing.options[financing.selectedIndex].textContent).toBe("fundo_x");
+  });
+  it("prévia que falha depois da escolha do financiamento: a frase fica e o Confirmar não envia sem o financiamento", async () => {
+    mocked(api.getAuthorizationPreview).mockResolvedValueOnce(preview())
+      .mockRejectedValue(new ApiError(500, { error: "internal" }, "500"));
+    mount();
+    await chooseOffer();
+    await screen.findByText("R$ 771,34");
+    text("Financiamento", "faec");
+    await waitFor(() => expect(mocked(api.getAuthorizationPreview)).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("alert")).not.toBeNull();
+    await waitFor(() => expect(confirmButton().disabled).toBe(true));
+    confirm();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mocked(api.authorizeRegulationRequest)).not.toHaveBeenCalled();
+  });
+
+  it("409 do teto sem a prévia do teto (BPA que ganhou FPO): a frase aparece e a prévia é relida uma vez", async () => {
+    mocked(api.getAuthorizationPreview).mockResolvedValue(preview({ ceiling_applies: false, fpo_line: null, balance_cents: null, reserved_cents: null,
+      financing: "other", financing_default: "other", numbered: false, fifth_digit: null }));
+    mocked(api.listCareOffers).mockResolvedValue([ offer({ target: ECO, month: "2026-12" }) ]);
+    mocked(api.authorizeRegulationRequest).mockRejectedValueOnce(new ApiError(409, { error: "ceiling_exhausted" }, "409"));
+    mount(regRequest({ type: "procedure", target: { code: ECO.code, name: ECO.name } }));
+    await chooseOffer();
+    await ready();
+    confirm();
+    expect(await screen.findByText(REGULATION_APAC_ERRORS.ceiling_exhausted)).not.toBeNull();
+    await waitFor(() => expect(mocked(api.getAuthorizationPreview)).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText(REGULATION_APAC_ERRORS.ceiling_exhausted).length).toBe(1);
+  });
+
+  it("número da faixa: o nome do 5º dígito com o dígito; dígito desconhecido cru", async () => {
+    mocked(api.getAuthorizationPreview).mockResolvedValueOnce(preview({ fifth_digit: "7" })).mockResolvedValue(preview({ fifth_digit: "3" }));
+    mount();
+    await chooseOffer();
+    expect(await screen.findByText("Número da faixa: OCI (7)")).not.toBeNull();
+    cleanup();
+    mount();
+    await chooseOffer();
+    expect(await screen.findByText("Número da faixa: 3")).not.toBeNull();
+  });
+
+  it("acima do teto: cota esgotada limpa a oferta e relê as ofertas, como no Confirmar", async () => {
+    mocked(api.getAuthorizationPreview).mockResolvedValue(exhaustedPreview());
+    mocked(api.authorizeRegulationRequest).mockRejectedValueOnce(new ApiError(409, { error: "quota_exhausted" }, "409"));
+    mount();
+    await chooseOffer();
+    fireEvent.click(await screen.findByRole("button", { name: "Autorizar acima do teto" }));
+    const dialog = screen.getByRole("region", { name: "Autorizar acima do teto" });
+    fireEvent.change(within(dialog).getByLabelText("Motivo para passar do teto"), { target: { value: REASON } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    expect(await screen.findByText(QUOTA_EXHAUSTED_TEXT)).not.toBeNull();
+    await waitFor(() => expect(mocked(api.listCareOffers)).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("region", { name: "Autorizar acima do teto" })).toBeNull();
+    expect((screen.getByLabelText(/Ambulatório de Especialidades/) as HTMLInputElement).checked).toBe(false);
+    expect(onDone).not.toHaveBeenCalled();
   });
 });

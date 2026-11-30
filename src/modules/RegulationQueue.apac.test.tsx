@@ -6,14 +6,15 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(),
   listRegulationRequests: vi.fn(), countRegulationRequests: vi.fn(), getRegulationRequest: vi.fn(), searchRegulationTargets: vi.fn(),
-  listCareOffers: vi.fn(), cancelRegulationRequest: vi.fn(), getAuthorizationPreview: vi.fn(), fetchRegulationLaudoPdf: vi.fn() }));
+  listCareOffers: vi.fn(), cancelRegulationRequest: vi.fn(), getAuthorizationPreview: vi.fn(), fetchRegulationLaudoPdf: vi.fn(),
+  getApacOptions: vi.fn() }));
 import * as api from "../lib/api";
 import type { RegulationRequest } from "../lib/api";
 import { RegulationQueue } from "./RegulationQueue";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { regCounts, regRequest } from "../test/regulationFixtures";
 import {
-  TODAY26B, aihRequest, apacRequest, apacUser, issuedAuthorization, laudo, procedures
+  TODAY26B, aihRequest, apacOptions, apacRequest, apacUser, issuedAuthorization, laudo, procedures
 } from "../test/regulationApacFixtures";
 
 afterEach(cleanup);
@@ -24,7 +25,8 @@ const OTHER = regRequest({ id: "rr2", patient: { id: "pa2", display_name: "Marco
 describe("RegulationQueue — pedido por laudo (26b)", () => {
   beforeEach(() => {
     for (const fn of [ api.listRegulationRequests, api.countRegulationRequests, api.getRegulationRequest, api.cancelRegulationRequest,
-      api.getAuthorizationPreview, api.fetchRegulationLaudoPdf ]) mocked(fn).mockReset();
+      api.getAuthorizationPreview, api.fetchRegulationLaudoPdf, api.getApacOptions ]) mocked(fn).mockReset();
+    mocked(api.getApacOptions).mockResolvedValue(apacOptions());
     mocked(api.fetchCurrentSession).mockResolvedValue(apacUser());
     mocked(api.countRegulationRequests).mockResolvedValue(regCounts({ overdue: 0 }));
     mocked(api.listRegulationRequests).mockResolvedValue({ requests: [ apacRequest({ laudo: laudo() }), OTHER ], next_before: null });
@@ -96,11 +98,26 @@ describe("RegulationQueue — pedido por laudo (26b)", () => {
         fpo_line: null, reserved_cents: null }) }));
     const view = screen.getByRole("region", { name: "Laudo" });
     expect(within(view).getByText("eletivo")).not.toBeNull();
-    expect(within(view).getByText("01")).not.toBeNull();
+    expect(await within(view).findByText("Cirúrgico (01)")).not.toBeNull();
     expect(pair("Financiamento").getByText("créditos do programa federal (fora do teto)")).not.toBeNull();
-    expect(pair("Fonte orçamentária").getByText("02")).not.toBeNull();
+    expect(pair("Fonte orçamentária").getByText("Estadual (02)")).not.toBeNull();
     expect(screen.queryByText("Linha da FPO")).toBeNull();
     expect(screen.queryByText("Reservado")).toBeNull();
+    expect(mocked(api.getApacOptions)).toHaveBeenCalledTimes(1);
+  });
+
+  it("opções sem nome ou com erro: só o código; o pedido sem fonte nem AIH não lê as opções", async () => {
+    mocked(api.getApacOptions).mockRejectedValue(new api.ApiError(500, { error: "internal" }, "500"));
+    await openDetail(aihRequest({ status: "authorized", laudo: laudo({ character: "elective", clinic: "09" }),
+      authorization: issuedAuthorization({ authorization_kind: "aih", financing: "credits", budget_source: "07", fpo_line: null }) }));
+    await waitFor(() => expect(mocked(api.getApacOptions)).toHaveBeenCalled());
+    expect(within(screen.getByRole("region", { name: "Laudo" })).getByText("09")).not.toBeNull();
+    expect(pair("Fonte orçamentária").getByText("07")).not.toBeNull();
+    cleanup();
+
+    mocked(api.getApacOptions).mockClear();
+    await openDetail(apacRequest({ status: "authorized", authorization: issuedAuthorization() }));
+    expect(mocked(api.getApacOptions)).not.toHaveBeenCalled();
   });
 
   it("modo depois: sem número, a frase da revisão; negada na revisão no andamento", async () => {

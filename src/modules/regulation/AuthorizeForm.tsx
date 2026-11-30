@@ -18,7 +18,7 @@ import {
   reasonProblem, regulationError
 } from "../../lib/regulation";
 import {
-  APAC_OPTIONS_KEY, FINANCINGS, STATIC_QUERY, apacPreviewKey, financingLabel, fmtNumber13, isLaudoKind, kindOf, regulationApacError
+  APAC_OPTIONS_KEY, FINANCINGS, STATIC_QUERY, apacFieldText, apacPreviewKey, financingLabel, fmtNumber13, isLaudoKind, kindOf, regulationApacError
 } from "../../lib/regulationApac";
 import { REGULATION_APAC_ERRORS } from "../../lib/regulationApacErrors";
 import { Tag } from "../../components/Tag";
@@ -59,9 +59,9 @@ function monthsFrom(today: string, count: number): string[] {
   });
 }
 
-// A frase do campo é a mesma da recusa do api com esse `path` (uma fonte só, em `regulationApacError`).
+// A frase do campo é a mesma da recusa do api com esse `path` (uma fonte só: `apacFieldText`).
 type ApacField = "faec_program" | "budget_source";
-const fieldText = (path: ApacField): string => regulationApacError(new ApiError(422, { error: "invalid_request", path }, "422"));
+const fieldText = (path: ApacField): string => apacFieldText(path) ?? path;
 const fieldOf = (err: unknown): ApacField | null => {
   if (!(err instanceof ApiError) || errorCode(err) !== "invalid_request") return null;
   const path = (err.body as { path?: unknown } | null)?.path;
@@ -182,7 +182,10 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
       else if (code === "skip_reason_required") { setSkipAsked(true); setMessage(SKIP_REASON_TEXT); }
       else if (code === "quota_exhausted") { setOfferId(null); setMessage(regulationError(err)); void offers.refetch(); }
       // Corrida do teto: a frase, UMA releitura da prévia e o "Autorizar acima do teto".
-      else if (apac && code === "ceiling_exhausted") { setCeilingHit(true); void preview.refetch(); }
+      // Sem a prévia do teto à vista (ex.: BPA que ganhou FPO), a frase vai na mensagem.
+      else if (apac && code === "ceiling_exhausted") {
+        setCeilingHit(true); setMessage(show26b ? null : regulationApacError(err)); void preview.refetch();
+      }
       else if (field) setFieldErr({ [field]: regulationApacError(err) });
       else setMessage(apac ? regulationApacError(err) : regulationError(err));
     } finally {
@@ -205,6 +208,8 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
       const code = errorCode(err);
       if (code === "stale_version" || code === "invalid_transition") { onStale(regulationError(err)); return; }
       if (code === "skip_reason_required") { setSkipAsked(true); setMessage(SKIP_REASON_TEXT); return; }
+      // Como no "Confirmar": a oferta sai e as ofertas são relidas; o painel fecha.
+      if (code === "quota_exhausted") { setOfferId(null); resetCeiling(); setMessage(regulationError(err)); void offers.refetch(); return; }
       throw err;
     }
   }
@@ -212,7 +217,9 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
   // O formulário só nasce com as ofertas lidas (ou com a recusa da leitura): antes disso não há o que escolher.
   if (offers.isPending && !monthTouched) return <p style={muted}>carregando ofertas…</p>;
 
-  const confirmDisabled = busy || !anyAvailable || blocked || previewWaiting;
+  // Prévia com erro: sem ela os campos do 26b somem, e o corpo iria sem o financiamento escolhido. O "Confirmar" espera.
+  const previewFailed = apac && chosen !== null && preview.isError;
+  const confirmDisabled = busy || !anyAvailable || blocked || previewWaiting || previewFailed;
   const faecPrograms = options.data?.faec_programs ?? [];
   const budgetSources = options.data?.budget_sources ?? [];
 
@@ -309,7 +316,7 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
           </label>
         )}
         {showOverride && <p role="alert" style={alert}>{REGULATION_APAC_ERRORS.ceiling_exhausted}</p>}
-        {message && <p role="alert" style={alert}>{message}</p>}
+        {message && !(showOverride && message === REGULATION_APAC_ERRORS.ceiling_exhausted) && <p role="alert" style={alert}>{message}</p>}
         <div style={row}>
           <button type="submit" style={confirmDisabled ? disabledButtonStyle : buttonStyle} disabled={confirmDisabled}>
             Confirmar autorização

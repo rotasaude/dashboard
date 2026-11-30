@@ -11,7 +11,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  cancelRegulationRequest, denyRegulationRequest, errorCode, getRegulationRequest, returnRegulationRequest,
+  cancelRegulationRequest, denyRegulationRequest, errorCode, getApacOptions, getRegulationRequest, returnRegulationRequest,
   type RegulationRequest
 } from "../../lib/api";
 import {
@@ -19,7 +19,8 @@ import {
   statusTone, systemLabel, typeLabel, waitDays, waitText
 } from "../../lib/regulation";
 import {
-  canUseRegulationApac, competenceLabel, financingLabel, fmtNumber13, fmtSigtap, kindOf, levelLabel, stageLabel, stageTone
+  APAC_OPTIONS_KEY, STATIC_QUERY, canUseRegulationApac, competenceLabel, financingLabel, fmtNumber13, fmtSigtap, kindOf, levelLabel, namedCode,
+  stageLabel, stageTone
 } from "../../lib/regulationApac";
 import { fmtCents } from "../../lib/transport";
 import { useAuth } from "../../lib/auth";
@@ -64,6 +65,9 @@ export function RequestDetail({ id, today, onBack, onChanged, extra }: {
   const [ note, setNote ] = useState<string | null>(null);
   const changed = useRef(false);
   const request = detail.data;
+  // Nome da fonte orçamentária e da clínica da AIH: lidos só quando o pedido tem um dos dois; sem a lista, só o código.
+  const needsOptions = !!request && (!!request.authorization?.budget_source || (kindOf(request) === "aih" && !!request.laudo?.clinic));
+  const options = useQuery({ queryKey: [ APAC_OPTIONS_KEY ], queryFn: getApacOptions, enabled: needsOptions, ...STATIC_QUERY });
 
   // A frase de sucesso (`note`) vale até a próxima ação ou o "Recarregar": nunca fica ao lado de uma recusa mais nova.
   const begin = () => setNote(null);
@@ -155,7 +159,8 @@ export function RequestDetail({ id, today, onBack, onChanged, extra }: {
         <p className="mono" style={muted}>Justificativa</p>
         <p style={{ margin: 0, fontSize: 13, whiteSpace: "pre-wrap" }}>{request.justification}</p>
       </div>
-      {request.laudo && <LaudoView laudo={request.laudo} cid10={request.cid10} kind={kindOf(request)} procedures={request.procedures ?? []} />}
+      {request.laudo && <LaudoView laudo={request.laudo} cid10={request.cid10} kind={kindOf(request)} procedures={request.procedures ?? []}
+        clinics={options.data?.aih_clinics} />}
       {auth && (
         <div style={grid}>
           <KeyValue k="Autorizado em" v={auth.provider.name} mono={false} />
@@ -171,7 +176,7 @@ export function RequestDetail({ id, today, onBack, onChanged, extra }: {
             <KeyValue k="Validade" v={`${competenceLabel(auth.valid_from_competence)} a ${competenceLabel(auth.valid_until_competence)}`} />
           )}
           {auth.financing && <KeyValue k="Financiamento" v={financingLabel(auth.financing)} mono={false} />}
-          {auth.budget_source && <KeyValue k="Fonte orçamentária" v={auth.budget_source} />}
+          {auth.budget_source && <KeyValue k="Fonte orçamentária" v={namedCode(auth.budget_source, options.data?.budget_sources)} mono={false} />}
           {auth.fpo_line && <KeyValue k="Linha da FPO" v={`${levelLabel(auth.fpo_line.level)} ${fmtSigtap(auth.fpo_line.code)}`} />}
           {auth.reserved_cents != null && <KeyValue k="Reservado" v={fmtCents(auth.reserved_cents)} />}
           {(auth.ceiling_overridden || auth.reservation_mismatch) && (

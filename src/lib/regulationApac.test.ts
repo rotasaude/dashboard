@@ -7,7 +7,7 @@ import {
   fpoFileProblem, fpoHeaderProblem, fpoLineProblems, fpoRowErrorText, fpoStatusLabel, isLaudoKind, isStale, kindLabel, kindLongLabel, kindOf,
   laudoBody, laudoDraftFrom, laudoFieldOf, laudoProblems, levelLabel, momentLabel, ociAlarms, ociCloseError, ociProgress, optionLabel, outcomeLabel,
   performedLabel, procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, rangeBody, rangeFieldOf, rangeProblems,
-  regulationApacError, sigtapOf, stageLabel, stageTone
+  apacFieldText, namedCode, regulationApacError, sigtapOf, stageLabel, stageTone
 } from "./regulationApac";
 import { STALE_TEXT, regulationError } from "./regulation";
 import { REGULATION_APAC_DISABLED } from "./regulationApacErrors";
@@ -296,5 +296,24 @@ describe("recusas", () => {
     for (const c of [ "stale_version", "invalid_transition", "apac_settings_changed", "fpo_line_changed", "fpo_import_changed" ]) expect(isStale(err(409, { error: c })), c).toBe(true);
     expect(isStale(err(409, { error: "ceiling_exhausted" }))).toBe(false);
     expect(isStale(new TypeError("x"))).toBe(false);
+  });
+});
+
+describe("frase do campo (Task 5, fix 1)", () => {
+  it("apacFieldText dá a frase do path, a mesma da recusa do api; path desconhecido → null", () => {
+    expect(apacFieldText("budget_source")).toBe("os créditos exigem a fonte orçamentária");
+    expect(apacFieldText("faec_program")).toBe("escolha o programa FAEC da lista");
+    expect(apacFieldText("faec_program")).toBe(regulationApacError(err(422, { error: "invalid_request", path: "faec_program" })));
+    expect(apacFieldText("constructor")).toBeNull();
+    expect(apacFieldText("nada")).toBeNull();
+  });
+});
+
+describe("nome (código) das listas do api (Task 5, fix 6)", () => {
+  it("com nome, \"nome (código)\"; sem nome ou sem lista, só o código", () => {
+    const list = [ { code: "02", name: "Estadual" } ];
+    expect(namedCode("02", list)).toBe("Estadual (02)");
+    expect(namedCode("07", list)).toBe("07");
+    expect(namedCode("02", undefined)).toBe("02");
   });
 });

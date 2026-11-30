@@ -105,6 +105,11 @@ export function performedLabel(p: Pick<RequestedProcedure, "performed_at" | "per
 export function optionLabel(code: string, list: CodeName[]): string {
   return list.find((o) => o.code === code)?.name ?? code;
 }
+// "nome (código)" das listas do api (`apac_options`); sem nome (lista ausente, carregando ou com erro), só o código.
+export function namedCode(code: string, list: CodeName[] | null | undefined): string {
+  const name = list?.find((o) => o.code === code)?.name;
+  return name ? `${name} (${code})` : code;
+}
 
 // ─── Formato ───────────────────────────────────────────────────────────────
 export function sigtapOf(text: string): string | null {
@@ -390,6 +395,11 @@ const FIELD_TEXT: Record<string, string> = {
   faec_program: "escolha o programa FAEC da lista"
 };
 
+// A frase de um campo do 26b pelo `path` (a mesma da recusa `invalid_request` do api); path sem frase própria → null.
+export function apacFieldText(path: string): string | null {
+  return has(FIELD_TEXT, path) ? FIELD_TEXT[path] : null;
+}
+
 export function regulationApacError(err: unknown): string {
   if (err instanceof TypeError) return regulationError(err);
   const key = featureDisabledKey(err);
@@ -400,7 +410,8 @@ export function regulationApacError(err: unknown): string {
   const path = typeof body.path === "string" ? body.path : null;
   if (code === "invalid_target") return path === "authorization_kind" ? REGULATION_APAC_ERRORS.invalid_target : regulationError(err);
   if (code === "invalid_request" && path) {
-    if (has(FIELD_TEXT, path)) return FIELD_TEXT[path];
+    const field = apacFieldText(path);
+    if (field) return field;
     if (path.startsWith("laudo.")) { const f = path.slice(6); return `confira o campo: ${LAUDO_FIELD[f] ?? f}`; }
     if (/^procedures(\[\d+\])?\.quantity$/.test(path)) return "quantidade inteira de 1 a 999";
     if (path.startsWith("procedures")) return "confira o campo: procedimentos";
