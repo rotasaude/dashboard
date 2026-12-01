@@ -204,7 +204,8 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
       else if (apac && code === "ceiling_exhausted") {
         setCeilingHit(true); setMessage(show26b ? null : regulationApacError(err)); void preview.refetch();
       }
-      else if (field) setFieldErr({ [field]: regulationApacError(err) });
+      // A frase do campo vai abaixo dele quando ele está à vista; sem ele (corpo do 26a), na mensagem.
+      else if (field && show26b) setFieldErr({ [field]: regulationApacError(err) });
       else setMessage(apac ? regulationApacError(err) : regulationError(err));
     } finally {
       setBusy(false);

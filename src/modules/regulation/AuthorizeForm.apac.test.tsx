@@ -213,6 +213,17 @@ describe("AuthorizeForm — autorização por laudo (26b)", () => {
     await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledWith("rr1", { offer_id: "of1", version: 3 }));
   });
 
+  it("BPA sem a prévia e o POST recusado num campo do financiamento: a frase aparece (sem o campo à vista)", async () => {
+    mocked(api.getAuthorizationPreview).mockRejectedValue(new ApiError(403, { error: "feature_disabled", feature: "care_regulation_apac" }, "403"));
+    mocked(api.authorizeRegulationRequest).mockRejectedValueOnce(new ApiError(422, { error: "invalid_request", path: "faec_program" }, "422"));
+    mocked(api.listCareOffers).mockResolvedValue([ offer({ target: ECO, month: "2026-12" }) ]);
+    mount(regRequest({ type: "procedure", target: { code: ECO.code, name: ECO.name } }));
+    await chooseOffer();
+    await ready();
+    confirm();
+    expect(await screen.findByText("escolha o programa FAEC da lista")).not.toBeNull();
+  });
+
   it("BPA com a prévia em 500: o alerta e 'Reler a prévia', mas o Confirmar não espera e manda o corpo do 26a", async () => {
     mocked(api.getAuthorizationPreview).mockRejectedValue(new ApiError(500, { error: "internal" }, "500"));
     mocked(api.listCareOffers).mockResolvedValue([ offer({ target: ECO, month: "2026-12" }) ]);
