@@ -92,15 +92,22 @@ describe("SignaturePending", () => {
     expect(onNavigate).toHaveBeenCalledWith("signature");
   });
 
-  // MOCK (api Task 15): o laudo de regulação na lista de pendentes e o to_paper/return_to_paper dele.
-  it("26b: o laudo de regulação aparece com o rótulo e tem Voltar ao papel", async () => {
+  // Conferido no api final: Signatures::Json manda `document_type: "regulation_laudo"` (DocumentTypes.api) e o ReturnToPaper só recusa o
+  // laudo de laboratório (`not_applicable`), então o laudo de regulação pendente volta ao papel pela rota de sempre.
+  it("26b: o laudo de regulação aparece com o rótulo e volta ao papel pela rota de sempre", async () => {
     mocked(api.listPendingSignatures).mockResolvedValue([
       pendingRequest({ id: "sr9", document_type: "regulation_laudo", document_id: "rq1", patient_display_name: "Maria Souza" })
     ]);
+    mocked(api.returnToPaper).mockResolvedValue(pendingRequest({ id: "sr9", document_type: "regulation_laudo", status: "returned_to_paper", reason_code: "user_request" }));
     renderIt();
     const panel = await screen.findByRole("region", { name: "Pendentes" });
     expect(await within(panel).findByText("laudo de regulação")).not.toBeNull();
-    expect(within(panel).getByRole("button", { name: "Voltar ao papel" })).not.toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Voltar ao papel" }));
+    const form = screen.getByRole("region", { name: "Voltar ao papel" });
+    fireEvent.change(within(form).getByLabelText("Motivo para voltar ao papel"), { target: { value: "paciente sem certificado na unidade" } });
+    mocked(api.listPendingSignatures).mockResolvedValue([]);
+    fireEvent.click(within(form).getByRole("button", { name: "Confirmar volta ao papel" }));
+    await waitFor(() => expect(api.returnToPaper).toHaveBeenCalledWith("sr9", "paciente sem certificado na unidade"));
   });
 
   it("Voltar ao papel com motivo curto: avisa e não envia", async () => {

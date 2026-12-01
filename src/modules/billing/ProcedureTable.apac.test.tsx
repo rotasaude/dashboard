@@ -1,5 +1,6 @@
 // src/modules/billing/ProcedureTable.apac.test.tsx
-// MOCK (api Task 10): Billing::Json.procedure ainda não manda authorization_number.
+// Conferido no api final (Billing::Json.procedure): `authorization_number` e `regulation_authorization_id` vêm sempre, nulos fora do
+// pedido por laudo.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { ProcedureTable } from "./ProcedureTable";
