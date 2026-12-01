@@ -181,7 +181,9 @@ function QueuesSummaryPanel({ onNavigate }: { onNavigate?: (id: ModuleId) => voi
         const urgent = d.queues.find((q) => q.urgent);
         const backlogTotal = d.queues.reduce((acc, q) => acc + q.depth, 0);
         const failedAll = d.failedExecutions.length;
-        const recurringDelayed = d.recurring.filter((r) => r.delayedMin > 0).length;
+        // A api decide o atraso pela agenda (status "warn"); delayedMin > 0 é
+        // só uma execução prevista que ainda não aconteceu.
+        const recurringDelayed = d.recurring.filter((r) => r.status === "warn").length;
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {/* Faixa urgent */}
@@ -190,6 +192,7 @@ function QueuesSummaryPanel({ onNavigate }: { onNavigate?: (id: ModuleId) => voi
                 depth={urgent.depth}
                 oldestS={urgent.oldestS}
                 failed={urgent.failed}
+                tone={urgent.tone}
               />
             ) : (
               <div
@@ -234,17 +237,29 @@ function QueuesSummaryPanel({ onNavigate }: { onNavigate?: (id: ModuleId) => voi
   );
 }
 
-function UrgentStrip({ depth, oldestS, failed }: { depth: number; oldestS: number; failed: number }) {
+// A cor da faixa segue o tone que a api calcula para a fila (ok | info | warn |
+// down): vermelho só quando a :urgent atrasou ou falhou (ADR 0006).
+const STRIP_TONES: Record<string, { bg: string; border: string }> = {
+  down: { bg: "var(--down-bg)", border: "color-mix(in oklch, var(--down), transparent 72%)" },
+  warn: { bg: "var(--warn-bg)", border: "color-mix(in oklch, var(--warn), transparent 72%)" },
+  info: { bg: "var(--info-bg)", border: "color-mix(in oklch, var(--info), transparent 72%)" }
+};
+const STRIP_NEUTRAL = { bg: "var(--sunken)", border: "var(--rule)" };
+
+function UrgentStrip({ depth, oldestS, failed, tone }: { depth: number; oldestS: number; failed: number; tone: string }) {
+  const colors = STRIP_TONES[tone] ?? STRIP_NEUTRAL;
   return (
     <div
+      data-queue="urgent"
+      data-tone={tone}
       style={{
         display: "flex",
         alignItems: "center",
         gap: 12,
         padding: "11px 13px",
         borderRadius: 8,
-        background: "var(--down-bg)",
-        border: "1px solid color-mix(in oklch, var(--down), transparent 72%)"
+        background: colors.bg,
+        border: `1px solid ${colors.border}`
       }}
     >
       <Tag tone="urgent">:urgent</Tag>
@@ -255,7 +270,7 @@ function UrgentStrip({ depth, oldestS, failed }: { depth: number; oldestS: numbe
           v={`${fmtNumber(oldestS)}s`}
           vc={oldestS > 60 ? "var(--down)" : "var(--ink)"}
         />
-        <KeyValue k="failed" v={fmtNumber(failed)} vc="var(--down)" />
+        <KeyValue k="failed" v={fmtNumber(failed)} vc={failed > 0 ? "var(--down)" : "var(--ink)"} />
       </div>
     </div>
   );

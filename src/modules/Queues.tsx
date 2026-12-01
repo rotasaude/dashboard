@@ -6,6 +6,7 @@ import { PageHeader } from "../components/PageHeader";
 import { KpiGrid } from "../components/KpiGrid";
 import { StatTile } from "../components/StatTile";
 import { DataTable } from "../components/DataTable";
+import { JobName, JobSchedule } from "../components/JobName";
 import { Tag } from "../components/Tag";
 import { Skeleton } from "../components/Skeleton";
 import { ErrorState } from "../components/ErrorState";
@@ -58,7 +59,7 @@ export function Queues() {
         <DataTable
           cols={[
             { label: "Em", w: "1fr", render: (f) => <span className="mono">{f.at}</span> },
-            { label: "Job", w: "2fr", render: (f) => <span className="mono">{f.jobClass}</span> },
+            { label: "Job", w: "3fr", render: (f) => <JobName code={f.code} label={f.label} tech={f.jobClass} /> },
             { label: "Fila", w: "1fr", render: (f) => <span className="mono">{f.queue}</span> },
             { label: "Erro", w: "3fr", render: (f) => <span className="mono" style={{ color: "var(--down)" }}>{f.error || "—"}</span> }
           ]}
@@ -71,8 +72,8 @@ export function Queues() {
       <Panel title="Recurring tasks" sub="agendadas" asOf={data.as_of}>
         <DataTable
           cols={[
-            { label: "Tarefa", w: "2fr", render: (r) => <span className="mono">{r.name || r.key}</span> },
-            { label: "Schedule", w: "2fr", render: (r) => <span className="mono">{r.schedule}</span> },
+            { label: "Tarefa", w: "3fr", render: (r) => <JobName code={r.code} label={r.label || r.name} tech={r.key} /> },
+            { label: "Agenda", w: "2fr", render: (r) => <JobSchedule schedule={r.schedule} scheduleLabel={r.scheduleLabel} /> },
             { label: "Último", w: "1fr", render: (r) => <span className="mono">{r.lastAgo}</span> },
             { label: "Status", w: "1fr", render: (r) => <Tag tone={r.status === "ok" ? "ok" : "warn"}>{r.status}</Tag> }
           ]}

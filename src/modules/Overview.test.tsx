@@ -50,6 +50,50 @@ describe("Overview", () => {
     expect(row.getByText(STAMP)).toBeTruthy();
   });
 
+  describe("resumo de filas", () => {
+    const urgent = (tone: string, failed: number) =>
+      ({ name: "urgent", urgent: true, depth: 0, oldestS: 0, running: 0, scheduled: 0, failed, tone });
+    const task = (key: string, delayedMin: number, status: string) =>
+      ({ key, name: key, schedule: "every 5 minutes", lastAgo: "há 2 min", delayedMin, status, adr: null });
+
+    async function queuesPanel(data: QueuesData) {
+      routes({ "/queues": data });
+      renderPanel(<Overview />);
+      const panel = await screen.findByRole("region", { name: "Filas · Solid Queue" });
+      await within(panel).findByText("recurring atrasadas");
+      return panel;
+    }
+
+    const valueOf = (scope: HTMLElement, label: string) =>
+      within(scope).getByText(label).nextElementSibling as HTMLElement;
+
+    it("pinta a faixa :urgent pelo tone da api, sem vermelho com a fila em dia", async () => {
+      const panel = await queuesPanel({ ...queues, queues: [ urgent("ok", 0) ] });
+
+      const strip = panel.querySelector("[data-queue='urgent']") as HTMLElement;
+      expect(strip.dataset.tone).toBe("ok");
+      expect(strip.style.background).not.toContain("--down");
+      expect(valueOf(strip, "failed").style.color).toBe("var(--ink)");
+    });
+
+    it("deixa a faixa :urgent vermelha quando a api diz down", async () => {
+      const panel = await queuesPanel({ ...queues, queues: [ urgent("down", 2) ] });
+
+      const strip = panel.querySelector("[data-queue='urgent']") as HTMLElement;
+      expect(strip.dataset.tone).toBe("down");
+      expect(strip.style.background).toBe("var(--down-bg)");
+      expect(valueOf(strip, "failed").style.color).toBe("var(--down)");
+    });
+
+    it("conta como atrasadas só as tarefas em warn", async () => {
+      const panel = await queuesPanel({ ...queues, recurring: [
+        task("on_time", 0, "ok"), task("a_bit_late", 4, "ok"), task("late", 574, "warn")
+      ] });
+
+      expect(valueOf(panel, "recurring atrasadas").textContent).toBe("1");
+    });
+  });
+
   it("carimba o resumo de saúde das projeções", async () => {
     routes();
     renderPanel(<Overview />);
