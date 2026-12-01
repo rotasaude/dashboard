@@ -9,6 +9,10 @@
 // orçamentária) só aparecem fora do BPA ou quando a prévia diz que o teto vale (Q5). Nos pedidos por laudo, o mês previsto do
 // atendimento escolhe as ofertas (Q13). Teto esgotado: "Confirmar autorização" desabilitado e "Autorizar acima do teto" (step-up,
 // motivo 10–500). Sem `apac`, o formulário é o do 26a.
+// Prévia recusada: 422 com path `faec_program`/`financing` (FAEC sem programa num procedimento sem rubrica) mantém os campos pelo estado
+// do formulário, com a frase abaixo do campo; escolhido o programa, a prévia relê. Pedido por laudo: a prévia é obrigatória (erro =
+// alerta, "Reler a prévia" e "Confirmar" bloqueado). Pedido do 26a (BPA, especialidade): 403 `feature_disabled` = sem teto (nenhum
+// alerta, corpo do 26a); outro erro mostra o alerta e "Reler a prévia", sem bloquear o envio do corpo do 26a.
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, errorCode, getApacOptions, getAuthorizationPreview, listCareOffers, authorizeRegulationRequest } from "../../lib/api";
@@ -20,6 +24,7 @@ import {
 import {
   APAC_OPTIONS_KEY, FINANCINGS, STATIC_QUERY, apacFieldText, apacPreviewKey, financingLabel, fmtNumber13, isLaudoKind, kindOf, regulationApacError
 } from "../../lib/regulationApac";
+import { featureDisabledKey } from "../../lib/features";
 import { REGULATION_APAC_ERRORS } from "../../lib/regulationApacErrors";
 import { Tag } from "../../components/Tag";
 import { SensitiveAction } from "../../components/SensitiveAction";
@@ -30,6 +35,7 @@ import { AuthorizationPreview } from "./apac/AuthorizationPreview";
 export const NO_OFFER_TEXT = "nenhuma oferta com saldo para este alvo neste mês — cadastre em Prestadores e cotas";
 const CHOOSE_OFFER_TEXT = "escolha a oferta com saldo";
 const OVERRIDE_TITLE = "Autorizar acima do teto";
+const PREVIEW_RETRY = "Reler a prévia";
 const OVERRIDE_DESCRIPTION =
   "A autorização passa do teto programado do prestador e fica marcada. Use só quando o caso não pode esperar a próxima competência.";
 
@@ -66,6 +72,12 @@ const fieldOf = (err: unknown): ApacField | null => {
   if (!(err instanceof ApiError) || errorCode(err) !== "invalid_request") return null;
   const path = (err.body as { path?: unknown } | null)?.path;
   return path === "faec_program" || path === "budget_source" ? path : null;
+};
+// A recusa da prévia que aponta um campo do financiamento (Regulation::AuthorizationTerms).
+const previewFieldOf = (err: unknown): "faec_program" | "financing" | null => {
+  if (!(err instanceof ApiError) || errorCode(err) !== "invalid_request") return null;
+  const path = (err.body as { path?: unknown } | null)?.path;
+  return path === "faec_program" || path === "financing" ? path : null;
 };
 // Recusa da tela no painel do "acima do teto" (motivo, campos): a frase vai direto, sem passar pelo mapeador do api.
 class FormProblem extends Error {}
@@ -118,10 +130,16 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
     placeholderData: (prev) => prev,
     ...NOMINAL_QUERY
   });
-  const pv = apac && chosen ? preview.data ?? null : null;
+  const previewError = apac && chosen !== null && preview.isError;
+  const pv = apac && chosen && !previewError ? preview.data ?? null : null;
   const previewWaiting = apac && chosen !== null && (preview.isPending || preview.isPlaceholderData);
-  const show26b = pv !== null && (kind !== "bpa" || pv.ceiling_applies);
-  const effFinancing = financing ?? pv?.financing ?? pv?.financing_default ?? null;
+  const previewField = previewError ? previewFieldOf(preview.error) : null;
+  // Pedido do 26a com o 26b sem a SIGTAP de financiamento: sem teto, como sem o interruptor.
+  const noCeiling = previewError && !isLaudoKind(kind) && featureDisabledKey(preview.error) !== null;
+  // Com a prévia recusada, os campos do financiamento ficam pelo estado do formulário (o que a pessoa escolheu ou o campo recusado).
+  const keepFields = previewError && (previewField !== null || financing !== null);
+  const show26b = (pv !== null && (kind !== "bpa" || pv.ceiling_applies)) || keepFields;
+  const effFinancing = financing ?? pv?.financing ?? pv?.financing_default ?? (previewField === "faec_program" ? "faec" : null);
   const effFaec = faecProgram ?? pv?.faec_program ?? null;
   const needsOptions = show26b && (effFinancing === "faec" || effFinancing === "credits");
   const options = useQuery({ queryKey: [ APAC_OPTIONS_KEY ], queryFn: getApacOptions, enabled: needsOptions, ...STATIC_QUERY });
@@ -217,8 +235,11 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
   // O formulário só nasce com as ofertas lidas (ou com a recusa da leitura): antes disso não há o que escolher.
   if (offers.isPending && !monthTouched) return <p style={muted}>carregando ofertas…</p>;
 
-  // Prévia com erro: sem ela os campos do 26b somem, e o corpo iria sem o financiamento escolhido. O "Confirmar" espera.
-  const previewFailed = apac && chosen !== null && preview.isError;
+  // Prévia com erro: o pedido por laudo espera a prévia; o do 26a só espera quando há financiamento escolhido ou recusado.
+  const previewFailed = previewError && (isLaudoKind(kind) || keepFields);
+  const previewAlert = previewError && previewField === null && !noCeiling;
+  const programProblem = fieldErr.faec_program ?? (previewField === "faec_program" ? fieldText("faec_program") : undefined);
+  const financingProblem = previewField === "financing" ? regulationApacError(preview.error) : null;
   const confirmDisabled = busy || !anyAvailable || blocked || previewWaiting || previewFailed;
   const faecPrograms = options.data?.faec_programs ?? [];
   const budgetSources = options.data?.budget_sources ?? [];
@@ -253,10 +274,15 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
           })}
           {offers.data && !anyAvailable && <p style={muted}>{NO_OFFER_TEXT}</p>}
         </fieldset>
-        {apac && chosen && preview.isError && <p role="alert" style={alert}>{regulationApacError(preview.error)}</p>}
-        {show26b && pv && chosen && (
+        {previewAlert && (
+          <div style={row}>
+            <p role="alert" style={alert}>{regulationApacError(preview.error)}</p>
+            <button type="button" style={secondaryButtonStyle} onClick={() => void preview.refetch()}>{PREVIEW_RETRY}</button>
+          </div>
+        )}
+        {show26b && chosen && (
           <>
-            <AuthorizationPreview preview={pv} month={chosen.month} />
+            {pv && <AuthorizationPreview preview={pv} month={chosen.month} />}
             <label style={fieldLabel}>
               Financiamento
               <select value={effFinancing ?? ""} style={inputStyle} onChange={(e) => chooseFinancing(e.target.value)}>
@@ -266,6 +292,7 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
                 )}
               </select>
             </label>
+            {financingProblem && <p role="alert" style={fieldProblem}>{financingProblem}</p>}
             {effFinancing === "faec" && (
               <>
                 <label style={fieldLabel}>
@@ -277,7 +304,7 @@ export function AuthorizeForm({ request, today, apac = false, onDone, onStale, o
                     {effFaec && !faecPrograms.some((p) => p.code === effFaec) && <option value={effFaec}>{effFaec}</option>}
                   </select>
                 </label>
-                {fieldErr.faec_program && <p role="alert" style={fieldProblem}>{fieldErr.faec_program}</p>}
+                {programProblem && <p role="alert" style={fieldProblem}>{programProblem}</p>}
               </>
             )}
             {effFinancing === "credits" && (

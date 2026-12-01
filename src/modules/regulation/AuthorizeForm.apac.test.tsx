@@ -117,23 +117,40 @@ describe("AuthorizeForm — autorização por laudo (26b)", () => {
     expect(screen.queryByLabelText(/Ambulatório de Especialidades/)).toBeNull();
   });
 
-  it("FAEC exige o programa e créditos exigem a fonte orçamentária", async () => {
-    mocked(api.getAuthorizationPreview).mockImplementation(async (_id: string, q: { financing?: string | null; faecProgram?: string | null }) =>
-      preview({ financing: q.financing ?? "mac", faec_program: q.faecProgram ?? null }));
+  // Como o api (Regulation::AuthorizationTerms): FAEC sem programa num procedimento sem rubrica → 422 path faec_program na prévia;
+  // créditos na prévia não pedem a fonte (só o POST).
+  const faithful = (rubric: string | null = null, fallback = "mac") =>
+    async (_id: string, q: { financing?: string | null; faecProgram?: string | null }) => {
+      const chosen = q.financing ?? fallback;
+      const program = chosen === "faec" ? q.faecProgram ?? rubric : null;
+      if (chosen === "faec" && !program) throw new ApiError(422, { error: "invalid_request", path: "faec_program" }, "422");
+      return preview({ financing: chosen, financing_default: fallback, faec_program: program });
+    };
+
+  it("FAEC exige o programa (422 da prévia com path faec_program) e créditos exigem a fonte orçamentária", async () => {
+    mocked(api.getAuthorizationPreview).mockImplementation(faithful());
     mount();
     await chooseOffer();
     await screen.findByText("R$ 771,34");
 
     text("Financiamento", "faec");
     await waitFor(() => expect(mocked(api.getAuthorizationPreview)).toHaveBeenLastCalledWith("rr1", { offerId: "of1", financing: "faec", faecProgram: null }));
+    // A prévia recusou: o financiamento e o programa continuam, com a frase abaixo do programa; o "Confirmar" espera o programa.
     const program = await screen.findByLabelText("Programa FAEC") as HTMLSelectElement;
     expect(program.value).toBe("");
-    await ready();
-    confirm();
-    expect(await screen.findByText("escolha o programa FAEC da lista")).not.toBeNull();
+    expect((screen.getByLabelText("Financiamento") as HTMLSelectElement).value).toBe("faec");
+    const phrase = await screen.findByText("escolha o programa FAEC da lista");
+    expect(program.compareDocumentPosition(phrase) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(confirmButton().disabled).toBe(true);
     expect(mocked(api.authorizeRegulationRequest)).not.toHaveBeenCalled();
     text("Programa FAEC", "030001");
     await waitFor(() => expect(mocked(api.getAuthorizationPreview)).toHaveBeenLastCalledWith("rr1", { offerId: "of1", financing: "faec", faecProgram: "030001" }));
+    await ready();
+    expect(screen.queryByText("escolha o programa FAEC da lista")).toBeNull();
+    confirm();
+    await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledWith("rr1",
+      { offer_id: "of1", version: 3, financing: "faec", faec_program: "030001" }));
+    mocked(api.authorizeRegulationRequest).mockClear();
 
     text("Financiamento", "credits");
     await waitFor(() => expect(mocked(api.getAuthorizationPreview)).toHaveBeenLastCalledWith("rr1", { offerId: "of1", financing: "credits", faecProgram: null }));
@@ -154,6 +171,81 @@ describe("AuthorizeForm — autorização por laudo (26b)", () => {
     await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledTimes(2));
     expect(mocked(api.authorizeRegulationRequest)).toHaveBeenLastCalledWith("rr1",
       { offer_id: "of1", version: 3, financing: "credits", budget_source: "02" });
+  });
+
+  it("FAEC por padrão sem rubrica: a primeira prévia já recusa (faec_program); o select fica em FAEC, escolher o programa segue", async () => {
+    mocked(api.getAuthorizationPreview).mockImplementation(faithful(null, "faec"));
+    mount();
+    await chooseOffer();
+    const program = await screen.findByLabelText("Programa FAEC") as HTMLSelectElement;
+    expect((screen.getByLabelText("Financiamento") as HTMLSelectElement).value).toBe("faec");
+    expect(await screen.findByText("escolha o programa FAEC da lista")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Reler a prévia" })).toBeNull();
+    text("Programa FAEC", "030001");
+    await screen.findByText("R$ 771,34");
+    await ready();
+    confirm();
+    await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledWith("rr1",
+      { offer_id: "of1", version: 3, financing: "faec", faec_program: "030001" }));
+    expect(program).not.toBeNull();
+  });
+
+  it("BPA e especialidade com a prévia recusada (403 feature_disabled): sem teto, nenhum alerta, e o Confirmar manda o corpo do 26a", async () => {
+    mocked(api.getAuthorizationPreview).mockRejectedValue(new ApiError(403, { error: "feature_disabled", feature: "care_regulation_apac" }, "403"));
+    mocked(api.listCareOffers).mockResolvedValue([ offer({ target: ECO, month: "2026-12" }) ]);
+    mount(regRequest({ type: "procedure", target: { code: ECO.code, name: ECO.name } }));
+    await chooseOffer();
+    await waitFor(() => expect(mocked(api.getAuthorizationPreview)).toHaveBeenCalledTimes(1));
+    await ready();
+    expect(screen.queryByLabelText("Financiamento")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reler a prévia" })).toBeNull();
+    confirm();
+    await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledWith("rr1", { offer_id: "of1", version: 3 }));
+    cleanup();
+
+    mocked(api.authorizeRegulationRequest).mockClear();
+    mocked(api.listCareOffers).mockResolvedValue([ offer({ month: "2026-12" }) ]);
+    mount(regRequest());
+    await chooseOffer();
+    await ready();
+    confirm();
+    await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledWith("rr1", { offer_id: "of1", version: 3 }));
+  });
+
+  it("BPA com a prévia em 500: o alerta e 'Reler a prévia', mas o Confirmar não espera e manda o corpo do 26a", async () => {
+    mocked(api.getAuthorizationPreview).mockRejectedValue(new ApiError(500, { error: "internal" }, "500"));
+    mocked(api.listCareOffers).mockResolvedValue([ offer({ target: ECO, month: "2026-12" }) ]);
+    mount(regRequest({ type: "procedure", target: { code: ECO.code, name: ECO.name } }));
+    await chooseOffer();
+    expect(await screen.findByRole("button", { name: "Reler a prévia" })).not.toBeNull();
+    expect(screen.getByRole("alert")).not.toBeNull();
+    await ready();
+    confirm();
+    await waitFor(() => expect(mocked(api.authorizeRegulationRequest)).toHaveBeenCalledWith("rr1", { offer_id: "of1", version: 3 }));
+  });
+
+  it("pedido por laudo com a prévia em 403 feature_disabled: o alerta e o Confirmar bloqueado", async () => {
+    mocked(api.getAuthorizationPreview).mockRejectedValue(new ApiError(403, { error: "feature_disabled", feature: "care_regulation_apac" }, "403"));
+    mount();
+    await chooseOffer();
+    expect(await screen.findByRole("button", { name: "Reler a prévia" })).not.toBeNull();
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it("prévia com 500 no pedido por laudo: a frase e 'Reler a prévia', que chama a prévia uma vez", async () => {
+    mocked(api.getAuthorizationPreview).mockRejectedValueOnce(new ApiError(500, { error: "internal" }, "500")).mockResolvedValue(preview());
+    mount();
+    await chooseOffer();
+    const again = await screen.findByRole("button", { name: "Reler a prévia" });
+    expect(confirmButton().disabled).toBe(true);
+    expect(mocked(api.getAuthorizationPreview)).toHaveBeenCalledTimes(1);
+    fireEvent.click(again);
+    await screen.findByText("R$ 771,34");
+    expect(mocked(api.getAuthorizationPreview)).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Reler a prévia" })).toBeNull();
+    await ready();
   });
 
   it("FAEC com o programa padrão da prévia: vai no corpo", async () => {
