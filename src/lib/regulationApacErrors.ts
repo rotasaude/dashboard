@@ -27,7 +27,13 @@ export const REGULATION_APAC_ERRORS: Record<string, string> = {
   invalid_file: "arquivo inválido: baixe o modelo e confira o cabeçalho e as colunas",
   file_too_large: "o arquivo passa de 5 MB: divida a planilha por competência",
   // Q35: o complemento não muda o laudo com a assinatura concluída.
-  laudo_signed: "o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido"
+  laudo_signed: "o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido",
+  // Variantes por path ou por corpo (`código.variante`: nunca casam com um código do api; quem escolhe é `regulationApacError`).
+  // `procedure_already_performed` no complemento: path `procedures` (um realizado saiu) e `procedures[i]` (o papel de um realizado mudou).
+  "procedure_already_performed.removed": "um procedimento já realizado não sai do pedido: acrescente-o de novo à lista",
+  "procedure_already_performed.role": "este procedimento já foi realizado: o papel dele no pedido não muda",
+  // 422 `nothing_to_export` com pendências listadas (Q47).
+  "nothing_to_export.skipped": "nenhuma APAC desta competência entrou na remessa: corrija as pendências abaixo e gere outra versão"
 };
 
 export function regulationApacErrorText(code: string | null | undefined): string | null {

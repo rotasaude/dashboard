@@ -9,6 +9,7 @@ vi.mock("./lab/saveFile", () => ({ saveFile: vi.fn() }));
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { FPO_IMPORT_HEADER } from "../lib/regulationApac";
+import { refusedText } from "./regulation/apac/FpoImportPanel";
 import { REGULATION_APAC_ERRORS } from "../lib/regulationApacErrors";
 import { REGULATION_NO_ROLE } from "../lib/regulation";
 import { RegulationFpo } from "./RegulationFpo";
@@ -186,6 +187,13 @@ describe("RegulationFpo: formulário", () => {
   });
 });
 
+describe("RegulationFpo: linhas recusadas no aplicar (Q73 d)", () => {
+  it("plural de verdade: 1 linha / N linhas, com os números separados por vírgula", () => {
+    expect(refusedText([ 3 ])).toBe("1 linha ficou de fora da aplicação porque o prestador deixou de valer para o teto: linha 3");
+    expect(refusedText([ 3, 7, 12 ])).toBe("3 linhas ficaram de fora da aplicação porque o prestador deixou de valer para o teto: linhas 3, 7, 12");
+  });
+});
+
 describe("RegulationFpo: importação conferida", () => {
   const sendable = async () => {
     mocked(api.uploadFpoImport).mockResolvedValue(fpoImport());
@@ -301,7 +309,8 @@ describe("RegulationFpo: importação conferida", () => {
       ? { ...r, status: "error", error_codes: [ "provider_not_found" ] } : r)), next_before: null });
     fireEvent.click(await within(report).findByRole("button", { name: "Aplicar 2 linhas" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
-    expect(await within(report).findByText("1 linha ficou de fora na aplicação (o prestador deixou de valer para o teto): linha 3")).not.toBeNull();
+    const refused = await within(report).findByText("1 linha ficou de fora da aplicação porque o prestador deixou de valer para o teto: linha 3");
+    expect(refused.getAttribute("role")).toBe("status");
     const row = within(report).getByRole("row", { name: /linha 3/ });
     expect(await within(row).findByText("CNES sem prestador da cidade (a rede própria vale pelo CNES da unidade)")).not.toBeNull();
     expect(within(report).getByText("só leitura: esta importação já foi aplicada ou descartada")).not.toBeNull();

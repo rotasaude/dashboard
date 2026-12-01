@@ -325,8 +325,13 @@ describe("recusas", () => {
       .toBe("um procedimento já realizado não sai do pedido: acrescente-o de novo à lista");
     expect(regulationApacError(err(422, { error: "procedure_already_performed", path: "procedures[2]" })))
       .toBe("este procedimento já foi realizado: o papel dele no pedido não muda");
+    // Outro path (ou nenhum): a frase genérica, como todo código sem frase.
+    for (const body of [ { error: "procedure_already_performed", path: "laudo" }, { error: "procedure_already_performed" },
+      { error: "procedure_already_performed", path: "procedures[1].quantity" } ]) {
+      expect(regulationApacError(err(422, body))).toBe(regulationError(err(422, body)));
+    }
   });
-    it("encerramento da OCI: os dois códigos oci_* têm frase própria", () => {
+  it("encerramento da OCI: os dois códigos oci_* têm frase própria", () => {
     expect(ociCloseError(err(422, { error: "oci_needs_two_secondaries" }))).toBe("para concluir a OCI, pelo menos 2 secundários precisam estar realizados");
     expect(ociCloseError(err(422, { error: "oci_needs_consultation" }))).toBe("para concluir a OCI, a consulta ou teleconsulta precisa estar realizada");
     expect(ociCloseError(err(409, { error: "ceiling_exhausted" }))).toBe(regulationApacError(err(409, { error: "ceiling_exhausted" })));

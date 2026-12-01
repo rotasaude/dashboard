@@ -450,11 +450,12 @@ export function regulationApacError(err: unknown): string {
   }
   // As duas recusas da linha FAEC dizem a frase da linha da planilha (uma fonte só: `FPO_ROW_ERRORS`).
   if (code && has(FPO_CODE_FIELD, code)) return fpoRowErrorText(code);
-  // Onda final do api (complemento): `procedures` = um realizado saiu da lista; `procedures[i]` = o papel de um realizado mudou.
-  // Frases a aprovar pelo coordenador.
+  // Onda final do api (complemento): `procedures` = um realizado saiu da lista; `procedures[i]` = o papel de um realizado mudou; outro path,
+  // a frase genérica.
   if (code === "procedure_already_performed") {
-    return path === "procedures" ? "um procedimento já realizado não sai do pedido: acrescente-o de novo à lista"
-      : "este procedimento já foi realizado: o papel dele no pedido não muda";
+    if (path === "procedures") return REGULATION_APAC_ERRORS["procedure_already_performed.removed"];
+    if (path !== null && /^procedures\[\d+\]$/.test(path)) return REGULATION_APAC_ERRORS["procedure_already_performed.role"];
+    return regulationError(err);
   }
   return regulationApacErrorText(code) ?? regulationError(err);
 }
@@ -473,7 +474,6 @@ const SKIPPED_REASON: Record<string, string> = {
   principal_not_performed: "APAC vencida sem o procedimento principal realizado: não vai à remessa"
 };
 export const skippedReasonText = (code: string): string => (has(SKIPPED_REASON, code) ? SKIPPED_REASON[code] : code);
-const NOTHING_WITH_SKIPPED = "nenhuma APAC desta competência entrou na remessa: corrija as pendências abaixo e gere outra versão";
 
 // O `skipped` do 422 `nothing_to_export` (no corpo, ao lado do `error`); outra recusa ou corpo estranho → lista vazia.
 export function skippedOf(err: unknown): ApacExportSkipped[] {
@@ -483,7 +483,7 @@ export function skippedOf(err: unknown): ApacExportSkipped[] {
 }
 // Q47: com pendências listadas, a frase manda corrigi-las; sem nenhuma, a frase da Task 10 (nada realizado nesta competência).
 export function apacExportError(err: unknown): string {
-  return skippedOf(err).length > 0 ? NOTHING_WITH_SKIPPED : regulationApacError(err);
+  return skippedOf(err).length > 0 ? REGULATION_APAC_ERRORS["nothing_to_export.skipped"] : regulationApacError(err);
 }
 
 // No encerramento da OCI os dois códigos `oci_*` dizem o que falta para concluir (A11); o resto é a recusa de sempre.

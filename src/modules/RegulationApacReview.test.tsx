@@ -63,12 +63,14 @@ describe("RegulationApacReview", () => {
     expect(api.getRegulationRequest).not.toHaveBeenCalled();
   });
 
-  it("Q39: a lista não tem dado de paciente nem trilha: sai da leitura nominal (fica em cache)", async () => {
-    const { client } = setup();
-    await screen.findByText("a1b2c3d4");
-    const list = client.getQueryCache().find({ queryKey: [ REVIEW_LIST_KEY ] });
-    expect(list).not.toBeUndefined();
-    expect(list?.options.gcTime).not.toBe(0);
+  it("Q39: ao sair da tela, a lista sem pessoa fica em cache; o pedido aberto (nominal, com trilha) sai", async () => {
+    const { client, unmount } = setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir" }));
+    await screen.findByText("Autorizar a APAC");
+    unmount();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(client.getQueryCache().find({ queryKey: [ REVIEW_LIST_KEY ] })?.state.data).not.toBeUndefined();
+    expect(client.getQueryCache().getAll().filter((q) => JSON.stringify(q.queryKey).includes("rr1"))).toEqual([]);
   });
 
   it("autorizar a APAC: um pedido e o número na frase", async () => {

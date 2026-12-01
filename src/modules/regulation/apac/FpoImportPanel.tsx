@@ -35,10 +35,12 @@ const lines = (n: number) => `${n} ${n === 1 ? "linha" : "linhas"}`;
 const reportKey = (id: string) => [ FPO_IMPORT_KEY, id ] as const;
 const rowsKey = (id: string) => [ FPO_IMPORT_KEY, id, "rows" ] as const;
 export const READ_ONLY_TEXT = "só leitura: esta importação já foi aplicada ou descartada";
-// Frase a aprovar pelo coordenador (onda final: report.lines_refused / refused_lines do apply).
+// Q73 (d): as linhas recusadas no aplicar (report.refused_lines), com plural de verdade.
 export function refusedText(refused: number[]): string {
-  const n = refused.length;
-  return `${lines(n)} ${n === 1 ? "ficou" : "ficaram"} de fora na aplicação (o prestador deixou de valer para o teto): ${refused.map((l) => `linha ${l}`).join(", ")}`;
+  const why = "de fora da aplicação porque o prestador deixou de valer para o teto";
+  return refused.length === 1
+    ? `1 linha ficou ${why}: linha ${refused[0]}`
+    : `${refused.length} linhas ficaram ${why}: linhas ${refused.join(", ")}`;
 }
 
 export function FpoImportPanel({ providers, onGoToSecurity }: { providers: CareProvider[]; onGoToSecurity?(): void }) {
@@ -201,7 +203,7 @@ function Report({ importId, providers, onGoToSecurity }: { importId: string; pro
             />
           )}
           {head.status !== "validated" && <p style={muted}>{READ_ONLY_TEXT}</p>}
-          {refused.length > 0 && <p style={alert}>{refusedText(refused)}</p>}
+          {refused.length > 0 && <p role="status" style={alert}>{refusedText(refused)}</p>}
 
           {Object.keys(head.report.errors_by_code).length > 0 && (
             <div>

@@ -107,7 +107,7 @@ describe("cliente da regulação por laudo (26b)", () => {
     expect(Object.fromEntries(urlOf(1).searchParams)).toEqual({ limit: "50", before: "c2" });
   });
 
-    it("remessa e fila nominal: listas vazias sem envelope", async () => {
+  it("remessa e fila nominal: listas vazias sem envelope", async () => {
     fetchMock.mockImplementationOnce(() => ok({})).mockImplementationOnce(() => ok({}));
     expect(await listApacExports({ healthUnitId: "u1", competence: null })).toEqual([]);
     expect(urlOf(0).search).toBe("?health_unit_id=u1");
