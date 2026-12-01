@@ -54,6 +54,14 @@ describe("RegulationOci", () => {
     expect(document.body.textContent).not.toMatch(/Opacidade|I209|CID/);
   });
 
+  it("oncologia sem contagem (days_open nulo): a marca sem número, nada de 'null'", async () => {
+    mocked(api.listOci).mockResolvedValue({ items: [ ociItem({ oncology_alert: true, days_open: null }) ], next_before: null });
+    setup();
+    await screen.findByText("a1b2c3d4");
+    expect(screen.getByText("oncologia")).not.toBeNull();
+    expect(document.body.textContent?.includes("null")).toBe(false);
+  });
+
   it("sem alarme: sem a faixa", async () => {
     setup();
     await screen.findByText("a1b2c3d4");

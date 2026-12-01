@@ -54,7 +54,8 @@ function Review({ today }: { today: string }) {
     queryFn: ({ pageParam }) => listAwaitingReview(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_before ?? undefined,
-    ...NOMINAL_QUERY
+    // Q39: a lista não tem dado de paciente (id, referência, alvo e contagem) e o api não grava trilha: leitura sem pessoa.
+    ...STATIC_QUERY
   });
   const requestId = open?.regulation_request_id ?? null;
   const request = useQuery({ queryKey: [ REQUEST_KEY, requestId ], queryFn: () => getRegulationRequest(requestId as string), enabled: requestId !== null, ...NOMINAL_QUERY });

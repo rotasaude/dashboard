@@ -1,5 +1,6 @@
 // Momento da autorização (módulo 26b, Task 6): antes (o número sai na liberação) ou depois (sai na Revisão de APAC).
-// A versão lida segue no pedido; o `409 apac_settings_changed` relê UMA vez e mantém a escolha para o próximo envio.
+// A versão lida segue no pedido; o `409 apac_settings_changed` relê UMA vez e mantém a escolha para o próximo envio. Salvo: "Momento salvo.",
+// que sai na próxima escolha.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getApacSettings, updateApacSettings } from "../../../lib/api";
@@ -9,7 +10,9 @@ import { APAC_SETTINGS_KEY, STATIC_QUERY, isStale, momentLabel, regulationApacEr
 import { Panel } from "../../../components/Panel";
 import { SensitiveAction } from "../../../components/SensitiveAction";
 import { buttonStyle } from "../../../components/formStyles";
-import { alert, checkLabel, muted, row, stack } from "../../exams/styles";
+import { alert, checkLabel, muted, okText, row, stack } from "../../exams/styles";
+
+export const MOMENT_SAVED_TEXT = "Momento salvo.";
 
 const MOMENTS: { code: AuthorizationMoment; note: string }[] = [
   { code: "before", note: "Antes: o número sai quando o regulador libera o acesso (modelo nacional)." },
@@ -21,6 +24,7 @@ export function MomentPanel({ onGoToSecurity }: { onGoToSecurity?(): void }) {
   const settings = useQuery({ queryKey: [ APAC_SETTINGS_KEY ], queryFn: getApacSettings, ...STATIC_QUERY });
   const [ choice, setChoice ] = useState<AuthorizationMoment | null>(null);
   const [ confirming, setConfirming ] = useState(false);
+  const [ notice, setNotice ] = useState<string | null>(null);
   const saved = settings.data?.authorization_moment;
   const current = choice ?? saved;
 
@@ -41,12 +45,13 @@ export function MomentPanel({ onGoToSecurity }: { onGoToSecurity?(): void }) {
       <div style={stack}>
         {settings.isPending && <p className="mono" style={muted}>carregando…</p>}
         {settings.isError && <p role="alert" style={alert}>{regulationError(settings.error)}</p>}
+        {notice && <p role="status" style={okText}>{notice}</p>}
         {settings.data && (
           <fieldset disabled={confirming} style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             {MOMENTS.map((m) => (
               <div key={m.code} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <label style={checkLabel}>
-                  <input type="radio" name="authorization_moment" checked={current === m.code} onChange={() => setChoice(m.code)} />
+                  <input type="radio" name="authorization_moment" checked={current === m.code} onChange={() => { setNotice(null); setChoice(m.code); }} />
                   {momentLabel(m.code)}
                 </label>
                 <span style={muted}>{m.note}</span>
@@ -54,7 +59,7 @@ export function MomentPanel({ onGoToSecurity }: { onGoToSecurity?(): void }) {
             ))}
             {!confirming && (
               <div style={row}>
-                <button type="button" style={buttonStyle} disabled={!choice || choice === saved} onClick={() => setConfirming(true)}>Salvar momento</button>
+                <button type="button" style={buttonStyle} disabled={!choice || choice === saved} onClick={() => { setNotice(null); setConfirming(true); }}>Salvar momento</button>
               </div>
             )}
           </fieldset>
@@ -66,7 +71,7 @@ export function MomentPanel({ onGoToSecurity }: { onGoToSecurity?(): void }) {
             requiresStepUp
             run={run}
             onDone={() => {
-              setConfirming(false); setChoice(null);
+              setConfirming(false); setChoice(null); setNotice(MOMENT_SAVED_TEXT);
               void queryClient.invalidateQueries({ queryKey: [ APAC_SETTINGS_KEY ] });
             }}
             onCancel={() => setConfirming(false)}

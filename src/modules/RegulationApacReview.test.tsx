@@ -11,6 +11,7 @@ import { REGULATION_APAC_ERRORS } from "../lib/regulationApacErrors";
 import { RegulationApacReview } from "./RegulationApacReview";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { TODAY26B, apacRequest, apacSettings, apacUser, issuedAuthorization, reviewItem } from "../test/regulationApacFixtures";
+import { REVIEW_LIST_KEY } from "../lib/regulationApac";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -60,6 +61,14 @@ describe("RegulationApacReview", () => {
     expect(screen.getAllByText("Ambulatório de Especialidades")).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/H251|Opacidade|laudo clínico/i);
     expect(api.getRegulationRequest).not.toHaveBeenCalled();
+  });
+
+  it("Q39: a lista não tem dado de paciente nem trilha: sai da leitura nominal (fica em cache)", async () => {
+    const { client } = setup();
+    await screen.findByText("a1b2c3d4");
+    const list = client.getQueryCache().find({ queryKey: [ REVIEW_LIST_KEY ] });
+    expect(list).not.toBeUndefined();
+    expect(list?.options.gcTime).not.toBe(0);
   });
 
   it("autorizar a APAC: um pedido e o número na frase", async () => {

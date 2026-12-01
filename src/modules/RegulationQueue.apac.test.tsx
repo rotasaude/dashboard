@@ -14,7 +14,7 @@ import { RegulationQueue } from "./RegulationQueue";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { regCounts, regRequest } from "../test/regulationFixtures";
 import {
-  TODAY26B, aihRequest, apacOptions, apacRequest, apacUser, issuedAuthorization, laudo, procedures
+  TODAY26B, aihRequest, apacOptions, apacRequest, apacUser, issuedAuthorization, laudo, ociRequest, procedures
 } from "../test/regulationApacFixtures";
 
 afterEach(cleanup);
@@ -54,6 +54,29 @@ describe("RegulationQueue — pedido por laudo (26b)", () => {
     expect(keys.includes("H251")).toBe(false);
     expect(keys.includes("Opacidade")).toBe(false);
     expect(mocked(api.getAuthorizationPreview)).not.toHaveBeenCalled();
+  });
+
+  it("Q62/Q72: item apac/oci/aih da fila com CID-10, CIAP-2 e justificativa nulos (forma do api): nada quebra, nada mostra 'null'", async () => {
+    // A forma da fila (list_item): sem andamento, laudo nem procedimentos; os três campos clínicos nulos no pedido por laudo.
+    const queueItem = (r: RegulationRequest): RegulationRequest => {
+      const { events: _e, laudo: _l, procedures: _p, oci: _o, ...rest } = r;
+      return { ...rest, cid10: null, ciap2: null, justification: null };
+    };
+    mocked(api.listRegulationRequests).mockResolvedValue({ requests: [
+      queueItem(apacRequest({ id: "ra1" })), queueItem(ociRequest({ id: "ra2" })), queueItem(aihRequest({ id: "ra3" })), OTHER ], next_before: null });
+    renderWithProviders(<RegulationQueue today={TODAY26B} />);
+    await screen.findByRole("row", { name: /Marcos Souza/ });
+    for (const k of [ "APAC", "OCI", "AIH" ]) expect(screen.getByText(k)).not.toBeNull();
+    expect(document.body.textContent?.includes("null")).toBe(false);
+  });
+
+  it("Q38: o motivo da negativa da revisão aparece no andamento do detalhe do regulador", async () => {
+    await openDetail(apacRequest({ status: "authorized",
+      authorization: issuedAuthorization({ number: null, stage: "review_denied" }),
+      events: [ { status: "pending", at: "2026-12-01T09:00:00-03:00", by: null, reason: null },
+        { status: "review_denied", at: "2026-12-20T09:00:00-03:00", by: { name: "Dr. Caio Regulador" }, reason: "O prestador não comprovou o atendimento." } ] }));
+    const item = within(screen.getByRole("list", { name: "Andamento" })).getByText("negada na revisão").closest("li") as HTMLElement;
+    expect(within(item).getByText(/O prestador não comprovou o atendimento\./)).not.toBeNull();
   });
 
   it("detalhe: laudo, procedimentos e autorização emitida", async () => {

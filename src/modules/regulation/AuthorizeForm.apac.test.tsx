@@ -308,7 +308,8 @@ describe("AuthorizeForm — autorização por laudo (26b)", () => {
     mocked(api.getAuthorizationPreview).mockResolvedValue(preview({ financing: "fundo_x", financing_default: "fundo_x", fpo_line: null }));
     mount();
     await chooseOffer();
-    expect(await screen.findByText("sem programação para este prestador: fora do teto")).not.toBeNull();
+    // Q37: o teto vale por financiamento.
+    expect(await screen.findByText("sem programação deste financiamento para este prestador: fora do teto")).not.toBeNull();
     const financing = screen.getByLabelText("Financiamento") as HTMLSelectElement;
     expect(financing.value).toBe("fundo_x");
     expect(financing.options[financing.selectedIndex].textContent).toBe("fundo_x");

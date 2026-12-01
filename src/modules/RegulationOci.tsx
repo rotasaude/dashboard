@@ -62,7 +62,7 @@ function Body({ today }: { today: string }) {
                 { label: "Andamento", w: "1.2fr", render: (i) => (
                   <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <span>{ociProgress(i)}</span>
-                    {i.oncology_alert && i.days_open !== null && <Tag tone="down">{`oncologia: ${i.days_open} dias`}</Tag>}
+                    {i.oncology_alert && <Tag tone="down">{i.days_open !== null ? `oncologia: ${i.days_open} dias` : "oncologia"}</Tag>}
                     {i.expired && <Tag tone="down">vencida</Tag>}
                   </span>
                 ) },

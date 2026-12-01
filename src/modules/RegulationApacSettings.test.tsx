@@ -126,6 +126,10 @@ describe("RegulationApacSettings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(mocked(api.updateApacSettings)).toHaveBeenCalledWith({ authorization_moment: "after", expected_version: 1 }));
     await waitFor(() => expect(screen.getByTestId("moment").textContent).toBe("after"));
+    expect(await screen.findByText("Momento salvo.")).not.toBeNull();
+    // A próxima escolha tira o aviso (ele não fica ao lado de uma mudança ainda não salva).
+    fireEvent.click(screen.getByRole("radio", { name: "antes do atendimento" }));
+    expect(screen.queryByText("Momento salvo.")).toBeNull();
   });
 
   it("momento: 409 relê uma vez, mantém a escolha e reenvia com a versão nova", async () => {

@@ -9,7 +9,8 @@ import { KeyValue } from "../../../components/KeyValue";
 import { grid, muted, stack } from "../../exams/styles";
 
 export const OUTSIDE_CEILING_TEXT = "fora do teto: sem reserva nesta autorização";
-export const NO_FPO_LINE_TEXT = "sem programação para este prestador: fora do teto";
+// Q37: o teto vale por financiamento (MAC, FAEC daquele programa ou créditos).
+export const NO_FPO_LINE_TEXT = "sem programação deste financiamento para este prestador: fora do teto";
 
 // Mês da oferta (AAAA-MM) → competência (AAAAMM).
 const competenceOfMonth = (month: string): string => month.replace("-", "");
