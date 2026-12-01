@@ -5,6 +5,10 @@
 // estava no pedido conta (G12). `stale_version` (ou `invalid_transition`) mantém o texto digitado e oferece "Recarregar": ele relê
 // a lista e troca o pedido aberto pelo de mesmo id com a versão nova, com o formulário montado (o rascunho sobrevive); se o
 // pedido sumiu ou deixou de ser `returned`, o formulário fecha.
+// Módulo 26b (Q13, Q25, Q64, Q67): o complemento de um pedido por laudo abre o mesmo formulário com o laudo e os procedimentos lidos e os
+// envia junto; o CID-10 principal fica só leitura (Q6). O api só traz o `laudo` na linha de quem lê o laudo (quem pediu ou o regulador):
+// sem ele (outro profissional da unidade), o api responde 404 ao complemento, e a linha não oferece "Complementar". Laudo já assinado
+// (Q35): o formulário esconde o laudo e os procedimentos. O laudo nunca aparece na lista.
 import { useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,6 +25,7 @@ import {
 import { EmptyState } from "../components/EmptyState";
 import { buttonStyle, inputStyle, secondaryButtonStyle } from "../components/formStyles";
 import { alert, box, fieldLabel, muted, okText, row, stack, title } from "./exams/styles";
+import { apacDraftFrom, canUseRegulationApac, isLaudoKind, kindOf } from "../lib/regulationApac";
 import { ColorCell } from "./regulation/ColorCell";
 import { RegulationGate } from "./regulation/RegulationGate";
 import { RequestForm } from "./regulation/RequestForm";
@@ -29,6 +34,8 @@ import { NO_NAME } from "./regulation/RequestTable";
 export const COMPLEMENTED_TEXT = "Pedido complementado: voltou para a fila da regulação, com a data do pedido original.";
 const NO_LINK_TEXT = "você não tem vínculo ativo em nenhuma unidade";
 const EMPTY_TEXT = "nenhum pedido devolvido para esta unidade";
+// Q67: a linha de pedido por laudo de quem não lê o laudo (o api responde 404 ao complemento).
+export const NOT_READER_TEXT = "só quem pediu ou o regulador complementa este pedido";
 
 interface UnitOption { id: string; name: string; cbo: string | null }
 
@@ -78,12 +85,15 @@ function ReturnedBody() {
       ) : (
         <p style={muted}>{unit.name}</p>
       )}
-      <ReturnedList key={unit.id} unit={unit} cid10Allowed={options.data?.cid10_allowed_for_cbo ?? null} optionsError={options.isError} />
+      <ReturnedList key={unit.id} unit={unit} cid10Allowed={options.data?.cid10_allowed_for_cbo ?? null} optionsError={options.isError}
+        apac={canUseRegulationApac(user)} />
     </div>
   );
 }
 
-function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; cid10Allowed: boolean | null; optionsError: boolean }) {
+function ReturnedList({ unit, cid10Allowed, optionsError, apac }: {
+  unit: UnitOption; cid10Allowed: boolean | null; optionsError: boolean; apac: boolean;
+}) {
   const queryClient = useQueryClient();
   const queryKey = [ REG_RETURNED_KEY, unit.id ];
   // Cada página é uma leitura nominal com trilha; "Carregar mais" segue o cursor do api. A unidade nova remonta a lista (key), do início.
@@ -109,11 +119,13 @@ function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; 
   const close = () => { setEditing(null); setStale(false); setReloadError(null); };
 
   async function send(request: RegulationRequest, body: RegulationRequestInput) {
-    // O corpo do complemento: sem tipo, alvo nem "regulado pelo estado" (o pedido já os tem).
-    const { justification, cid10, ciap2, suggested_color } = body;
+    // O corpo do complemento: sem tipo, alvo nem "regulado pelo estado" (o pedido já os tem). 26b (A13): nem o instrumento; o laudo e os
+    // procedimentos só quando o formulário os mandou.
+    const { justification, cid10, ciap2, suggested_color, laudo, procedures } = body;
     try {
       await complementRegulationRequest(request.id, {
-        justification, ...(cid10 !== undefined && { cid10 }), ...(ciap2 !== undefined && { ciap2 }), suggested_color, version: request.version
+        justification, ...(cid10 !== undefined && { cid10 }), ...(ciap2 !== undefined && { ciap2 }), suggested_color, version: request.version,
+        ...(laudo !== undefined && { laudo }), ...(procedures !== undefined && { procedures })
       });
     } catch (err) {
       const code = errorCode(err);
@@ -148,7 +160,8 @@ function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; 
           {reason && <span style={muted}>{`Devolvido: ${reason}`}</span>}
         </div>
         <RequestForm key={editing.id} cbo={unit.cbo} cid10Allowed={cid10Allowed ?? false} mode="complement" submitLabel="Enviar complemento"
-          initial={draftFromRequest(editing)} clearMessageKey={cleared} onSubmit={(body) => send(editing, body)} onCancel={close} />
+          initial={draftFromRequest(editing)} clearMessageKey={cleared} onSubmit={(body) => send(editing, body)} onCancel={close}
+          apac={apac} initialApac={apacDraftFrom(editing)} laudoSigned={editing.laudo?.signed_at != null} />
         {stale && (
           <div style={row}>
             <button type="button" style={buttonStyle} onClick={() => void reload(editing.id)}>Recarregar</button>
@@ -179,10 +192,12 @@ function ReturnedList({ unit, cid10Allowed, optionsError }: { unit: UnitOption; 
               <span style={muted}>{`Pedido em ${fmtDateTime(r.requested_at)}`}</span>
               <span style={muted}>Motivo da devolução</span>
               <span>{returnReason(r) ?? "—"}</span>
-              <div style={row}>
-                <button type="button" style={secondaryButtonStyle} disabled={cid10Allowed === null}
-                  onClick={() => { setNotice(null); setStale(false); setEditing(r); }}>Complementar</button>
-              </div>
+              {isLaudoKind(kindOf(r)) && !r.laudo ? <span style={muted}>{NOT_READER_TEXT}</span> : (
+                <div style={row}>
+                  <button type="button" style={secondaryButtonStyle} disabled={cid10Allowed === null}
+                    onClick={() => { setNotice(null); setStale(false); setEditing(r); }}>Complementar</button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

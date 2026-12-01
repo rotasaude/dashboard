@@ -10,9 +10,10 @@ vi.mock("../../lib/api", async (importOriginal) => {
     getConsultation: vi.fn(), addAddendum: vi.fn(), getConsultationProblems: vi.fn(), listConsultationRegulationRequests: vi.fn(), fetchRegulationGuide: vi.fn() };
 });
 vi.mock("./ConsultationEditor", () => ({
-  ConsultationEditor: (p: { regulation?: boolean; onFinalized(c: unknown): void }) => (
+  ConsultationEditor: (p: { regulation?: boolean; regulationApac?: boolean; onFinalized(c: unknown): void }) => (
     <>
       <span>{`editor ${p.regulation ? "com" : "sem"} regulação`}</span>
+      <span>{`pedido por laudo ${p.regulationApac ? "ligado" : "desligado"}`}</span>
       <button type="button" onClick={() => p.onFinalized({ ...finalized({ author: { id: "us1", name: "Dra. Helena Prado" } }),
         regulation_not_sent: [ { index: 0, id: "rr1", error: "cbo_not_allowed", path: "target_code" } ] })}>
         finalizar de mentira
@@ -56,6 +57,15 @@ describe("ConsultationWorkspace — regulação (módulo 26a)", () => {
     expect(await screen.findByText(`editor ${expected} regulação`)).not.toBeNull();
   });
 
+  it.each([
+    [ [ "clinical_record", "care_regulation", "care_regulation_apac" ], "225142", "ligado" ],
+    [ [ "clinical_record", "care_regulation" ], "225142", "desligado" ],
+    [ [ "clinical_record", "care_regulation_apac" ], "225142", "desligado" ]
+  ])("26b: features %j, CBO %s: pedido por laudo %s no editor", async (features, cbo, expected) => {
+    await open(features, cbo);
+    expect(await screen.findByText(`pedido por laudo ${expected}`)).not.toBeNull();
+  });
+
   it("consulta finalizada da autora: pedidos com situação, aviso do adendo e a guia por blob", async () => {
     const win = { location: { href: "" }, close: vi.fn(), opener: {} };
     vi.stubGlobal("open", vi.fn(() => win));
@@ -92,6 +102,14 @@ describe("ConsultationWorkspace — regulação (módulo 26a)", () => {
     await open([ "clinical_record", "care_regulation" ], "225142", finalized({ author: { id: "outra", name: "Dr. Outro" } }));
     await screen.findByRole("region", { name: "Consulta finalizada" });
     expect(screen.queryByRole("region", { name: "Pedidos de regulação" })).toBeNull();
+  });
+
+  it("26b: na consulta finalizada (adendo), com o interruptor ligado, o pedido oferece o Instrumento", async () => {
+    mocked(api.listConsultationRegulationRequests).mockResolvedValue([]);
+    await open([ "clinical_record", "care_regulation", "care_regulation_apac" ], "225142", finalized(author));
+    fireEvent.click(await screen.findByRole("button", { name: "Pedir regulação" }));
+    fireEvent.click(screen.getByLabelText("Procedimento"));
+    expect(screen.getByRole("group", { name: "Instrumento" })).not.toBeNull();
   });
 
   it("consulta finalizada com rascunho: aparece como não enviado, editável", async () => {

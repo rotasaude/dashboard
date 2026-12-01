@@ -3,8 +3,10 @@
 // cor, data): a tabela não reordena e não numera linha. "Abrir" fica numa coluna
 // própria, então nunca há botão dentro de botão. Cor e situação nova do api
 // aparecem cruas; nada some. Cor só por papéis do tema (Tag).
+// Módulo 26b: o tipo do pedido (APAC, OCI, AIH; código novo cru) abaixo do tipo do 26a, fora do BPA. A fila nunca mostra o laudo.
 import type { RegulationRequest } from "../../lib/api";
 import { dueText, typeLabel, waitDays, waitText } from "../../lib/regulation";
+import { kindLabel, kindOf } from "../../lib/regulationApac";
 import { fmtDateTime } from "../../lib/format";
 import { documentText } from "../../lib/patientDocument";
 import { DataTable, type Column } from "../../components/DataTable";
@@ -27,6 +29,7 @@ export function RequestTable({ rows, today, onOpen, empty = "nenhum pedido nesta
         <span style={stackCell}>
           <strong>{r.target.name}</strong>
           <span className="mono" style={mutedText}>{typeLabel(r.type)}</span>
+          {kindOf(r) !== "bpa" && <span><Tag tone="neutral">{kindLabel(kindOf(r))}</Tag></span>}
         </span>
       )
     },

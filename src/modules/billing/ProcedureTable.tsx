@@ -38,6 +38,9 @@ export function ProcedureTable({ rows, billing = false, canCancel, onChanged, on
         <span className="mono" style={{ fontSize: 11, color: "var(--ink2)" }}>
           {`qtd ${p.quantity}${p.cid10 ? ` · CID ${p.cid10}` : ""} · ${characterLabel(p.character)}`}
         </span>
+        {p.authorization_number && (
+          <span className="mono" style={{ fontSize: 11, color: "var(--ink2)" }}>{`autorização ${p.authorization_number}`}</span>
+        )}
       </span>
     ) },
     ...billingCols,

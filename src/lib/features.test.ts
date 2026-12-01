@@ -199,3 +199,9 @@ describe("interruptores do módulo 27 insumos (contrato §1)", () => {
     expect(hasFeature({ features: [ "pharmacy", "pharmacy_supplies" ] }, "supply_programs")).toBe(false);
   });
 });
+
+describe("módulo 26b", () => {
+  it("care_regulation_apac tem nome em português", () => {
+    expect(featureLabel("care_regulation_apac")).toBe("Regulação por laudo (APAC, OCI e AIH)");
+  });
+});

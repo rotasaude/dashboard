@@ -302,3 +302,10 @@ describe("painel do admin", () => {
     expect(VERIFICATION_VIEW.indeterminate).toEqual({ label: "indeterminada", tone: "warn" });
   });
 });
+
+describe("módulo 26b: laudo de regulação", () => {
+  it("documentLabel(regulation_laudo)", async () => {
+    const { documentLabel } = await import("./signature");
+    expect(documentLabel("regulation_laudo")).toBe("laudo de regulação");
+  });
+});

@@ -44,6 +44,8 @@ export interface ConsultationEditorProps {
   notifications?: boolean;
   // Módulo 26a (F-26.2): a peça "Pedir regulação" (rascunhos que vão para a regulação ao finalizar). Nunca bloqueia.
   regulation?: boolean;
+  // Módulo 26b: o pedido por laudo no formulário de regulação (`canUseRegulationApac`).
+  regulationApac?: boolean;
   consultation: Consultation;
   record: ClinicalRecord;
   options: ConsultationOptions;
@@ -343,7 +345,8 @@ export function ConsultationEditor(props: ConsultationEditorProps) {
           e de `blockedFinal`; rascunho que deixou de valer volta em `regulation_not_sent` e a consulta finaliza. */}
       {props.regulation && (
         <RegulationRequestsField consultationId={consultation.id} cbo={consultation.cbo_code} cid10Allowed={options.cid10_allowed_for_cbo}
-          mode="draft" finalizing={finalizing} noteTarget={noteHost} searchDelayMs={props.searchDelayMs} refreshKey={regulationKey} onCountChange={setRegulationCount} />
+          mode="draft" finalizing={finalizing} noteTarget={noteHost} searchDelayMs={props.searchDelayMs} refreshKey={regulationKey} onCountChange={setRegulationCount}
+          apac={props.regulationApac} />
       )}
 
       {!finalizing ? (

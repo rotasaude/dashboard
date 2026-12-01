@@ -43,6 +43,14 @@ describe("TargetSearch", () => {
     await waitFor(() => expect(mocked(api.searchRegulationTargets)).toHaveBeenCalledWith("cardio", "specialty"));
   });
 
+  it("26b: com kind, a busca leva o instrumento; trocar o kind busca de novo com o mesmo termo", async () => {
+    const { rerender } = renderWithProviders(<TargetSearch type="procedure" kind="apac" delayMs={0} onPick={vi.fn()} />);
+    type("faco");
+    await waitFor(() => expect(mocked(api.searchRegulationTargets)).toHaveBeenLastCalledWith("faco", "procedure", "apac"));
+    rerender(<TargetSearch type="procedure" kind="oci" delayMs={0} onPick={vi.fn()} />);
+    await waitFor(() => expect(mocked(api.searchRegulationTargets)).toHaveBeenLastCalledWith("faco", "procedure", "oci"));
+  });
+
   it("sem resultado e erro do api aparecem sem eco do termo", async () => {
     mocked(api.searchRegulationTargets).mockResolvedValueOnce([]);
     renderWithProviders(<TargetSearch type="specialty" delayMs={0} onPick={vi.fn()} />);

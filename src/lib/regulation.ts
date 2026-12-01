@@ -212,7 +212,7 @@ export function draftFromRequest(r: RegulationRequest): RequestDraft {
   const type = r.type as RegulationType;
   return {
     type, target: { type, code: r.target.code, name: r.target.name }, cid10: r.cid10 ?? "", ciap2: r.ciap2 ?? "",
-    justification: r.justification, color: r.suggested_color as RiskColor, stateRegulated: r.state_regulated
+    justification: r.justification ?? "", color: r.suggested_color as RiskColor, stateRegulated: r.state_regulated
   };
 }
 

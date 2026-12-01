@@ -10,6 +10,7 @@ import { canUseCollectiveActivities, canUseHomeVisits } from "../lib/homeVisits"
 import { canUseSurveillance } from "../lib/surveillance";
 import { canUseRegulation } from "../lib/regulation";
 import { canUseRegulationRnds } from "../lib/regulationRnds";
+import { apacRoles, canUseRegulationApac } from "../lib/regulationApac";
 import { canUsePharmacy, canUseStockScreens } from "../lib/pharmacy";
 import { canUseSupplyPrograms } from "../lib/supplies";
 import { canUseDental, dentalRoles } from "../lib/dental";
@@ -38,6 +39,7 @@ export type ModuleId =
   | "home-visit-day" | "home-visits-team" | "micro-area-assignments" | "who-to-visit" | "collective-activities" | "field-devices" | "field-devices-admin"
   | "surveillance-queue" | "surveillance-negatives" | "surveillance-reports" | "surveillance-panel" | "surveillance-diseases"
   | "regulation-queue" | "regulation-returned" | "regulation-offers" | "regulation-settings" | "regulation-rnds"
+  | "regulation-apac-settings" | "regulation-fpo" | "regulation-oci" | "regulation-apac-review" | "regulation-apac-exports" | "regulation-oci-queue"
   | "pharmacy-dispensing" | "pharmacy-external" | "pharmacy-transfers" | "pharmacy-entries" | "pharmacy-stock" | "pharmacy-adjustments"
   | "pharmacy-alerts" | "pharmacy-urgency-shortfalls" | "pharmacy-admin"
   | "supply-withdrawal" | "supply-external-enrollment" | "device-loans" | "supply-enrollment-import"
@@ -145,6 +147,12 @@ export const NAV_GROUPS: NavGroupDef[] = [
     { id: "regulation-returned", label: "Encaminhamentos devolvidos", icon: "↩" },
     { id: "regulation-offers", label: "Prestadores e cotas", icon: "▣" },
     { id: "regulation-settings", label: "Prazos e lista do enfermeiro", icon: "⏲" },
+    { id: "regulation-apac-settings", label: "Numeração e momento da autorização", icon: "№" },
+    { id: "regulation-fpo", label: "Programação e teto (FPO)", icon: "$" },
+    { id: "regulation-oci", label: "OCI em andamento", icon: "◔" },
+    { id: "regulation-apac-review", label: "Revisão de APAC", icon: "✓" },
+    { id: "regulation-apac-exports", label: "Remessa APAC", icon: "⇩" },
+    // "Fila nominal da OCI" (regulation-oci-queue, ícone ☰) volta com a Task 14 do api (Q74).
     { id: "regulation-rnds", label: "Envio à RNDS", icon: "⇪" }
   ]},
   { label: "Farmácia", items: [
@@ -398,6 +406,10 @@ export function navGroupsFor(
   // admin; prazos e lista do enfermeiro, do admin.
   const regOn = canUseRegulation(user);
   const isCareRegulator = roles.includes("care_regulator");
+  // Módulo 26b: `care_regulation_apac` (sobre o 26a). A revisão entra aqui para o regulador; quem a esconde no modo `before`
+  // é withApacReviewMode (o momento da autorização exige leitura, e esta função é pura).
+  const apacOn = canUseRegulationApac(user);
+  const apacClerk = apacRoles(user).clerk;
   // Módulo 27a (ADR 0045): `pharmacy`, sem exigir o prontuário; desde o 35a (Q21) as telas de estoque (transferências,
   // entradas, posição, ajustes e "Locais e configurações") abrem também com vector_control (stockOn). Dispensação e receita externa: farmacêutico e auxiliar; transferências,
   // posição e alertas: os três papéis; entradas: almoxarife e farmacêutico (a abertura é dele — P6 do plano do api);
@@ -529,6 +541,10 @@ export function navGroupsFor(
       if (item.id === "regulation-returned") return regOn && isProfessional && hasFeature(user, "clinical_record");
       if (item.id === "regulation-offers") return regOn && (isAdmin || isCareRegulator);
       if (item.id === "regulation-settings") return regOn && isAdmin;
+      if (item.id === "regulation-apac-settings") return apacOn && isAdmin;
+      if (item.id === "regulation-fpo") return apacOn && (isAdmin || isCareRegulator);
+      if (item.id === "regulation-oci" || item.id === "regulation-apac-review") return apacOn && isCareRegulator;
+      if (item.id === "regulation-apac-exports") return apacOn && (isAdmin || apacClerk);
       if (item.id === "regulation-rnds") return canUseRegulationRnds(user) && (isAdmin || isCareRegulator);
       if (item.id === "zoo-campaigns" || item.id === "zoo-reports") return zooOn && zoo.reader;
       if (item.id === "zoo-settings") return zooOn && zoo.coordinator;
@@ -665,3 +681,4 @@ export function withRegulationCount(groups: NavGroupDef[], overdue: number): Nav
     items: group.items.map((item) => item.id === "regulation-queue" ? { ...item, label: `${item.label} (${shown})` } : item)
   }));
 }
+

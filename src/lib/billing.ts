@@ -77,7 +77,9 @@ const REASON_LABEL: Record<string, string> = {
   missing_race_color: "paciente sem raça/cor",
   missing_address: "paciente sem CEP ou endereço",
   // Módulo 32a (Q12): encontro fechado do paciente provisório da UPA — a linha só nasce depois da identificação.
-  patient_unidentified: "paciente não identificado na UPA — a recepção precisa identificar"
+  patient_unidentified: "paciente não identificado na UPA — a recepção precisa identificar",
+  // Módulo 26b (§7): secundário de OCI só entra no BPA-I se a OCI encerrar sem conclusão.
+  oci_secondary_active: "secundário de OCI ainda em andamento: entra no BPA-I só se a OCI for encerrada sem conclusão"
 };
 export const REASON_CODES = Object.keys(REASON_LABEL);
 

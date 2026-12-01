@@ -25,6 +25,7 @@ import { ConsultationLoader, ConsultationView } from "./ConsultationView";
 import { ProceduresPanel } from "../billing/ProceduresPanel";
 import { canUseBilling, unitBills } from "../../lib/billing";
 import { allowedTypes, canRequestRegulation } from "../../lib/regulation";
+import { canUseRegulationApac } from "../../lib/regulationApac";
 import { canRequestTfd } from "../../lib/tfd";
 import { DENTAL_DISABLED, canUseDental, dentalError, dentalRole, offeredKinds } from "../../lib/dental";
 import { canSeePsychosocialLink } from "../../lib/psychosocial";
@@ -251,6 +252,7 @@ export function ConsultationWorkspace(props: Props) {
             {consultation?.status === "draft" && options.data && (
               <ConsultationEditor key={consultation.id} consultation={consultation} record={record.data} options={options.data}
                 referenceUnitIds={props.referenceUnitIds} unit={props.unit} units={props.units} examPriority={examsOn} regulation={regulationOn}
+                regulationApac={regulationOn && canUseRegulationApac(user)}
                 notifications={canSuggestNotification(user) && cboCanNotify(consultation.cbo_code)}
                 dental={isDental && role ? { role, baseline, sex: record.data.patient.sex } : undefined}
                 urgency={props.urgency}
