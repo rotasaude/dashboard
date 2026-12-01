@@ -79,6 +79,13 @@ describe("RegulationQueue — pedido por laudo (26b)", () => {
     expect(within(item).getByText(/O prestador não comprovou o atendimento\./)).not.toBeNull();
   });
 
+  it("procedimento sem nome na SIGTAP de hoje: o traço, nunca 'null'", async () => {
+    await openDetail(apacRequest({ procedures: [ { ...procedures()[0], sigtap_code: "0405050372", name: null } ] }));
+    const list = within(screen.getByRole("region", { name: "Laudo" })).getByRole("list", { name: "Procedimentos" });
+    expect(list.textContent?.includes("null")).toBe(false);
+    expect(list.textContent).toContain("—");
+  });
+
   it("detalhe: laudo, procedimentos e autorização emitida", async () => {
     await openDetail(apacRequest({
       status: "authorized", authorization: issuedAuthorization(),

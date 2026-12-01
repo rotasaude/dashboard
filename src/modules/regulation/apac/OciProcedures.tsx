@@ -1,6 +1,6 @@
 // Procedimentos de uma OCI aberta (módulo 26b, Task 8): marcar secundário realizado e encerrar a OCI. O api decide o que conclui
 // (dois secundários e a consulta) e o alarme da oncologia; a tela só manda a data, o resultado e o motivo, com a versão do pedido lido.
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { closeOci, markProcedurePerformed } from "../../../lib/api";
 import type { ApacOptions, OciOutcome, RegulationRequest, RequestedProcedure } from "../../../lib/api";
 import { errorCode } from "../../../lib/api";
@@ -15,6 +15,7 @@ import { fieldBox, fieldsetStyle, statusStyle } from "../styles";
 
 const OUTCOMES: OciOutcome[] = [ "concluded", "not_concluded" ];
 const BPA_I = "Os secundários feitos vão para o BPA-I, e a reserva volta ao teto.";
+const DATE_MISSING = "informe a data do atendimento";
 const pathOf = (err: unknown): string | null => {
   const body = ((err as { body?: unknown } | null)?.body ?? {}) as { path?: unknown };
   return typeof body.path === "string" ? body.path : null;
@@ -37,6 +38,7 @@ export function OciProcedures({ request, options, today, readOnly, onChanged, on
   const [ failure, setFailure ] = useState<string | null>(null);
   const [ stale, setStale ] = useState(false);
   const busy = useRef(false);
+  const ids = useId();
 
   function settle(err: unknown, text: string) {
     setFailure(text);
@@ -50,7 +52,8 @@ export function OciProcedures({ request, options, today, readOnly, onChanged, on
   async function mark(p: RequestedProcedure) {
     if (busy.current) return;
     setDateError(null); setFailure(null);
-    if (!date || date > today) { setDateError(apacFieldText("performed_at")); return; }
+    if (!date) { setDateError(DATE_MISSING); return; }
+    if (date > today) { setDateError(apacFieldText("performed_at")); return; }
     busy.current = true;
     try {
       const next = await markProcedurePerformed(request.id, p.id, { performed_at: date, version: request.version });
@@ -91,9 +94,11 @@ export function OciProcedures({ request, options, today, readOnly, onChanged, on
             )}
             {marking === p.id && (
               <div style={row}>
-                <label style={fieldLabel}>Data do atendimento
-                  <input type="date" value={date} max={today} style={inputStyle} onChange={(e) => { setDateError(null); setDate(e.target.value); }} />
-                </label>
+                <span style={fieldLabel}>
+                  <label htmlFor={`${ids}-date`}>Data do atendimento</label>
+                  <input id={`${ids}-date`} type="date" value={date} max={today} style={inputStyle}
+                    onChange={(e) => { setDateError(null); setDate(e.target.value); }} />
+                </span>
                 <ActionButton onClick={() => mark(p)}>Confirmar</ActionButton>
                 <button type="button" style={secondaryButtonStyle} onClick={() => { setMarking(null); setDateError(null); }}>Cancelar</button>
                 {dateError && <span role="alert" style={alert}>{dateError}</span>}
@@ -111,10 +116,10 @@ export function OciProcedures({ request, options, today, readOnly, onChanged, on
             <div role="radiogroup" aria-label="Resultado" style={row}>
               <span style={fieldLabel}>Resultado</span>
               {OUTCOMES.map((o) => (
-                <label key={o} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-                  <input type="radio" name="oci-outcome" checked={outcome === o} onChange={() => { setOutcome(o); setOutcomeError(null); }} />
-                  {outcomeLabel(o)}
-                </label>
+                <span key={o} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                  <input id={`${ids}-${o}`} type="radio" name="oci-outcome" checked={outcome === o} onChange={() => { setOutcome(o); setOutcomeError(null); }} />
+                  <label htmlFor={`${ids}-${o}`}>{outcomeLabel(o)}</label>
+                </span>
               ))}
             </div>
             {outcomeError && <span role="alert" style={alert}>{outcomeError}</span>}

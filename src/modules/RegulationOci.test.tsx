@@ -86,6 +86,26 @@ describe("RegulationOci", () => {
     await waitFor(() => expect(api.listOci).toHaveBeenCalledTimes(2));
   });
 
+  it("marcar realizado: data vazia pede a data; o campo tem rótulo associado", async () => {
+    await openFirst();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Marcar realizado" }))[0]);
+    const date = screen.getByLabelText("Data do atendimento") as HTMLInputElement;
+    expect(date.id).not.toBe("");
+    expect(document.querySelector(`label[for="${date.id}"]`)?.textContent).toBe("Data do atendimento");
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("informe a data do atendimento");
+    expect(api.markProcedurePerformed).not.toHaveBeenCalled();
+  });
+
+  it("os radios do resultado têm rótulo associado", async () => {
+    await openFirst();
+    for (const name of [ "concluída", "não concluída" ]) {
+      const radio = await screen.findByRole("radio", { name }) as HTMLInputElement;
+      expect(radio.id).not.toBe("");
+      expect(document.querySelector(`label[for="${radio.id}"]`)?.textContent).toBe(name);
+    }
+  });
+
   it("marcar realizado: 422 invalid_request em performed_at diz a frase no campo", async () => {
     mocked(api.markProcedurePerformed).mockRejectedValue(err(422, { error: "invalid_request", path: "performed_at" }));
     await openFirst();

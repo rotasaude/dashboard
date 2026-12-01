@@ -40,7 +40,7 @@ export function LaudoView({ laudo, cid10, kind, procedures = [], clinics }: {
             {procedures.map((p) => (
               <li key={p.id}>
                 <span className="mono">{fmtSigtap(p.sigtap_code)}</span>
-                <span>{` ${p.name}`}</span>
+                <span>{` ${p.name ?? "—"}`}</span>
                 <span style={muted}>{` · ${roleLabel(p.role)} · quantidade ${p.quantity} · ${performedLabel(p)}`}</span>
               </li>
             ))}
