@@ -11,9 +11,7 @@ import { regulationApacError } from "../../lib/regulationApac";
 export const POPUP_BLOCKED = "o navegador bloqueou a janela nova — permita janelas deste site para ver a guia";
 export const GUIDE_NOT_FOUND = "guia não encontrada";
 export const LAUDO_NOT_FOUND = "laudo não encontrado";
-// Sem variante aprovada "…para ver o laudo": fica a frase da guia até o coordenador aprovar
-// "o navegador bloqueou a janela nova: permita janelas deste site para ver o laudo".
-export const LAUDO_POPUP_BLOCKED = POPUP_BLOCKED;
+export const LAUDO_POPUP_BLOCKED = "o navegador bloqueou a janela nova: permita janelas deste site para ver o laudo";
 const BLOB_TTL_MS = 60_000;
 
 export type GuideOutcome = { ok: true } | { ok: false; text: string };

@@ -316,6 +316,12 @@ describe("recusas", () => {
     expect(regulationApacError(err(413, { error: "file_too_large" }))).toBe("o arquivo passa de 5 MB: divida a planilha por competência");
     expect(regulationApacError("x")).toBe(regulationError("x"));
   });
+  it("cid10_not_allowed_for_cbo: com path laudo.*, a frase do pedido por laudo; sem ele, a do 26a", () => {
+    expect(regulationApacError(err(422, { error: "cid10_not_allowed_for_cbo", path: "laudo.cid10" })))
+      .toBe("o pedido por laudo exige o CID-10, e sua ocupação não registra CID-10 na consulta");
+    const plain = err(422, { error: "cid10_not_allowed_for_cbo", path: "cid10" });
+    expect(regulationApacError(plain)).toBe(regulationError(plain));
+  });
   it("Q35: laudo_signed com a frase aprovada", () => {
     expect(regulationApacError(err(422, { error: "laudo_signed", path: "laudo" })))
       .toBe("o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido");

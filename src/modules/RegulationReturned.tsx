@@ -34,6 +34,8 @@ import { NO_NAME } from "./regulation/RequestTable";
 export const COMPLEMENTED_TEXT = "Pedido complementado: voltou para a fila da regulação, com a data do pedido original.";
 const NO_LINK_TEXT = "você não tem vínculo ativo em nenhuma unidade";
 const EMPTY_TEXT = "nenhum pedido devolvido para esta unidade";
+// Q67: a linha de pedido por laudo de quem não lê o laudo (o api responde 404 ao complemento).
+export const NOT_READER_TEXT = "só quem pediu ou o regulador complementa este pedido";
 
 interface UnitOption { id: string; name: string; cbo: string | null }
 
@@ -190,7 +192,7 @@ function ReturnedList({ unit, cid10Allowed, optionsError, apac }: {
               <span style={muted}>{`Pedido em ${fmtDateTime(r.requested_at)}`}</span>
               <span style={muted}>Motivo da devolução</span>
               <span>{returnReason(r) ?? "—"}</span>
-              {!(isLaudoKind(kindOf(r)) && !r.laudo) && (
+              {isLaudoKind(kindOf(r)) && !r.laudo ? <span style={muted}>{NOT_READER_TEXT}</span> : (
                 <div style={row}>
                   <button type="button" style={secondaryButtonStyle} disabled={cid10Allowed === null}
                     onClick={() => { setNotice(null); setStale(false); setEditing(r); }}>Complementar</button>

@@ -10,7 +10,6 @@ import * as api from "../../lib/api";
 import { ApiError, type SignatureFile } from "../../lib/api";
 import { fmtDateTime } from "../../lib/format";
 import { RegulationRequestsField } from "./RegulationRequestsField";
-import { LAUDO_POPUP_BLOCKED } from "../regulation/openGuide";
 import { renderWithProviders } from "../../test/campaignFixtures";
 import { regRequest } from "../../test/regulationFixtures";
 import { apacOptions, apacRequest, apacUser, laudo, ociRequest, procedures } from "../../test/regulationApacFixtures";
@@ -73,7 +72,7 @@ describe("RegulationRequestsField — pedido por laudo (26b)", () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Laudo em PDF" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(LAUDO_POPUP_BLOCKED);
+    expect((await screen.findByRole("alert")).textContent).toBe("o navegador bloqueou a janela nova: permita janelas deste site para ver o laudo");
     expect(mocked(api.fetchRegulationLaudoPdf)).not.toHaveBeenCalled();
   });
 
@@ -85,9 +84,9 @@ describe("RegulationRequestsField — pedido por laudo (26b)", () => {
     ]);
     mount();
     const unsigned = await screen.findByRole("listitem", { name: "OCI avaliação diagnóstica de cardiopatia" });
-    expect(within(unsigned).queryByText("assinada digitalmente")).toBeNull();
+    expect(within(unsigned).queryByText("laudo assinado digitalmente")).toBeNull();
     const signed = screen.getByRole("listitem", { name: "OCI de oftalmologia" });
-    expect(within(signed).getByText("assinada digitalmente")).not.toBeNull();
+    expect(within(signed).getByText("laudo assinado digitalmente")).not.toBeNull();
     expect(within(signed).getByText(fmtDateTime("2026-11-20T10:00:00-03:00"))).not.toBeNull();
   });
 

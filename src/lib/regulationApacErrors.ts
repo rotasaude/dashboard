@@ -28,10 +28,14 @@ export const REGULATION_APAC_ERRORS: Record<string, string> = {
   file_too_large: "o arquivo passa de 5 MB: divida a planilha por competência",
   // Q35: o complemento não muda o laudo com a assinatura concluída.
   laudo_signed: "o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido",
+  // O arquivo decifrado não bate com o SHA-256 gravado na geração (409 no download da remessa).
+  integrity_mismatch: "o arquivo desta remessa não confere com o gravado na geração: não envie este arquivo, gere outra versão e avise o suporte",
   // Variantes por path ou por corpo (`código.variante`: nunca casam com um código do api; quem escolhe é `regulationApacError`).
   // `procedure_already_performed` no complemento: path `procedures` (um realizado saiu) e `procedures[i]` (o papel de um realizado mudou).
   "procedure_already_performed.removed": "um procedimento já realizado não sai do pedido: acrescente-o de novo à lista",
   "procedure_already_performed.role": "este procedimento já foi realizado: o papel dele no pedido não muda",
+  // Q34: `cid10_not_allowed_for_cbo` com path `laudo.*` (quem não registra CID na consulta não pede por laudo).
+  "cid10_not_allowed_for_cbo.laudo": "o pedido por laudo exige o CID-10, e sua ocupação não registra CID-10 na consulta",
   // 422 `nothing_to_export` com pendências listadas (Q47).
   "nothing_to_export.skipped": "nenhuma APAC desta competência entrou na remessa: corrija as pendências abaixo e gere outra versão"
 };

@@ -27,7 +27,7 @@ import { RequestForm } from "../regulation/RequestForm";
 import { openLaudo } from "../regulation/openGuide";
 
 // Q74: o laudo assinado (assinatura concluída) pelo `signed_at`; sem ele, nenhum marcador.
-const LAUDO_SIGNED_LABEL = "assinada digitalmente";
+const LAUDO_SIGNED_LABEL = "laudo assinado digitalmente";
 
 interface Props {
   consultationId: string;

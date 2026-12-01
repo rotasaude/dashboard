@@ -55,6 +55,16 @@ describe("RegulationApacExports", () => {
     await waitFor(() => expect(saveFile).toHaveBeenLastCalledWith({ filename: null }, "apac-202612-v1.txt"));
   });
 
+  it("item 9: 409 integrity_mismatch no download: a frase de não enviar o arquivo, e nada salvo", async () => {
+    mocked(api.fetchApacExportFile).mockRejectedValue(new ApiError(409, { error: "integrity_mismatch" }, "409"));
+    setup();
+    await choose();
+    fireEvent.click(await screen.findByRole("button", { name: "Baixar versão 1" }));
+    expect(await screen.findByText(
+      "o arquivo desta remessa não confere com o gravado na geração: não envie este arquivo, gere outra versão e avise o suporte")).not.toBeNull();
+    expect(saveFile).not.toHaveBeenCalled();
+  });
+
   it("sem unidade escolhida: nada lido nem gerado; unidade inativa não é oferecida", async () => {
     setup();
     await screen.findByRole("option", { name: "Posto Central" });
@@ -62,6 +72,8 @@ describe("RegulationApacExports", () => {
     expect((screen.getByLabelText("Unidade") as HTMLSelectElement).value).toBe("");
     expect(screen.getByRole("option", { name: "escolha…" })).not.toBeNull();
     expect((screen.getByRole("button", { name: "Gerar remessa" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("escolha a unidade")).not.toBeNull();
+    expect(screen.queryByText("nenhuma remessa gerada para esta unidade nesta competência")).toBeNull();
     expect(api.listApacExports).not.toHaveBeenCalled();
     expect(api.createApacExport).not.toHaveBeenCalled();
   });

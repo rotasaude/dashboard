@@ -285,6 +285,7 @@ describe("RegulationReturned", () => {
       const row = await screen.findByRole("listitem", { name: OCI_ROW });
       expect(within(row).getByText("Falta o resultado do teste ergométrico")).not.toBeNull();
       expect(within(row).queryByRole("button", { name: "Complementar" })).toBeNull();
+      expect(within(row).getByText("só quem pediu ou o regulador complementa este pedido")).not.toBeNull();
       expect(row.textContent?.includes("null")).toBe(false);
       // O BPA da mesma página segue com o botão do 26a.
       expect(within(screen.getByRole("listitem", { name: "Cardiologia de Joana Lima" })).getByRole("button", { name: "Complementar" }))

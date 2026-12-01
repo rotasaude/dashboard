@@ -137,7 +137,7 @@ describe("RequestForm — pedido por laudo (26b)", () => {
     common();
     onSubmit.mockRejectedValueOnce(new ApiError(422, { error: "cid10_not_allowed_for_cbo", path: "laudo.cid10" }, "x"));
     save();
-    const phrase = await screen.findByText("sua ocupação não pode usar CID-10 — use o CIAP-2");
+    const phrase = await screen.findByText("o pedido por laudo exige o CID-10, e sua ocupação não registra CID-10 na consulta");
     expect(screen.getByLabelText("CID-10 principal").compareDocumentPosition(phrase) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });

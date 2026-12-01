@@ -24,6 +24,7 @@ export const APAC_GENERATE_NOTE = "Gera o arquivo das APAC emitidas para esta un
 const GENERATED_TEXT = "Remessa gerada.";
 const EMPTY_TEXT = "nenhuma remessa gerada para esta unidade nesta competência";
 export const SKIPPED_TITLE = "APAC fora desta remessa";
+const CHOOSE_UNIT_TEXT = "escolha a unidade";
 
 export function RegulationApacExports({ today, onGoToSecurity }: { today?: string; onGoToSecurity?: () => void } = {}) {
   return (
@@ -154,7 +155,7 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
               ]}
               rows={items}
               rowKey={(x) => x.id}
-              empty={EMPTY_TEXT}
+              empty={unitId === "" ? CHOOSE_UNIT_TEXT : EMPTY_TEXT}
             />
           )}
       </div>

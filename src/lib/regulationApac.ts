@@ -450,6 +450,7 @@ export function regulationApacError(err: unknown): string {
   }
   // As duas recusas da linha FAEC dizem a frase da linha da planilha (uma fonte só: `FPO_ROW_ERRORS`).
   if (code && has(FPO_CODE_FIELD, code)) return fpoRowErrorText(code);
+  if (code === "cid10_not_allowed_for_cbo" && path !== null && path.startsWith("laudo.")) return REGULATION_APAC_ERRORS["cid10_not_allowed_for_cbo.laudo"];
   // Onda final do api (complemento): `procedures` = um realizado saiu da lista; `procedures[i]` = o papel de um realizado mudou; outro path,
   // a frase genérica.
   if (code === "procedure_already_performed") {
