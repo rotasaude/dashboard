@@ -7,7 +7,7 @@ import {
   fpoFileProblem, fpoHeaderProblem, fpoLineProblems, fpoRowErrorText, fpoStatusLabel, isLaudoKind, isStale, kindLabel, kindLongLabel, kindOf,
   laudoBody, laudoDraftFrom, laudoFieldOf, laudoProblems, levelLabel, momentLabel, ociAlarms, ociCloseError, ociProgress, optionLabel, outcomeLabel,
   performedLabel, procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, rangeBody, rangeFieldOf, rangeProblems, fifthDigitLabel,
-  apacFieldText, fpoFieldOf, namedCode, regulationApacError, sigtapOf, stageLabel, stageTone
+  apacFieldText, apacExportError, fpoFieldOf, namedCode, regulationApacError, sigtapOf, skippedOf, skippedReasonText, stageLabel, stageTone
 } from "./regulationApac";
 import { STALE_TEXT, regulationError } from "./regulation";
 import { REGULATION_APAC_DISABLED } from "./regulationApacErrors";
@@ -335,6 +335,36 @@ describe("recusas", () => {
     for (const c of [ "stale_version", "invalid_transition", "apac_settings_changed", "fpo_line_changed", "fpo_import_changed" ]) expect(isStale(err(409, { error: c })), c).toBe(true);
     expect(isStale(err(409, { error: "ceiling_exhausted" }))).toBe(false);
     expect(isStale(new TypeError("x"))).toBe(false);
+  });
+});
+
+describe("remessa APAC: APAC fora desta remessa (Q46, Q47)", () => {
+  it("cada motivo com a frase aprovada, letra por letra; código desconhecido cru", () => {
+    const cases: [ string, string ][] = [
+      [ "oci_without_secondary", "OCI encerrada sem secundário realizado nesta unidade: confira os procedimentos realizados" ],
+      [ "missing_demographics", "cadastro do paciente incompleto (CEP, sexo, nascimento ou CNS): complete o cadastro e gere outra versão" ],
+      [ "missing_patient_cns", "paciente sem CNS: complete o cadastro e gere outra versão" ],
+      [ "missing_requester_cns", "profissional solicitante sem CNS: complete o cadastro do profissional e gere outra versão" ],
+      [ "missing_authorizer", "autorizador ausente: confira quem autorizou e o cadastro dele, e gere outra versão" ],
+      [ "missing_cid", "laudo sem CID principal: cancele e refaça o pedido com o laudo completo" ],
+      [ "missing_cbo", "solicitante sem CBO: complete o cadastro do profissional e gere outra versão" ],
+      [ "invalid_field", "um campo não passa na validação do layout da APAC: confira os cadastros e gere outra versão" ],
+      [ "principal_not_performed", "APAC vencida sem o procedimento principal realizado: não vai à remessa" ]
+    ];
+    for (const [ code, text ] of cases) expect(skippedReasonText(code), code).toBe(text);
+    expect(skippedReasonText("motivo_novo")).toBe("motivo_novo");
+  });
+  it("422 nothing_to_export: com pendências, a frase da Q47 e a lista do corpo; sem pendências, a frase da Task 10", () => {
+    const skipped = [ { authorization_id: "au1", reason: "missing_cid" } ];
+    const withList = err(422, { error: "nothing_to_export", skipped });
+    expect(apacExportError(withList)).toBe("nenhuma APAC desta competência entrou na remessa: corrija as pendências abaixo e gere outra versão");
+    expect(skippedOf(withList)).toEqual(skipped);
+    const empty = err(422, { error: "nothing_to_export", skipped: [] });
+    expect(apacExportError(empty)).toBe("nenhuma APAC com procedimento realizado nem OCI concluída desta unidade nesta competência");
+    expect(skippedOf(empty)).toEqual([]);
+    expect(skippedOf(err(409, { error: "settings_missing" }))).toEqual([]);
+    expect(skippedOf(err(422, { error: "nothing_to_export", skipped: "x" }))).toEqual([]);
+    expect(apacExportError(err(409, { error: "settings_missing" }))).toBe(regulationApacError(err(409, { error: "settings_missing" })));
   });
 });
 

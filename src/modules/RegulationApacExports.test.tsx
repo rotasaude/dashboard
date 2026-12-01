@@ -1,6 +1,6 @@
 // src/modules/RegulationApacExports.test.tsx: Remessa APAC (módulo 26b, Task 10): lista, baixar e gerar com step-up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(),
   listAllUnits: vi.fn(), listApacExports: vi.fn(), createApacExport: vi.fn(), fetchApacExportFile: vi.fn() }));
@@ -109,7 +109,43 @@ describe("RegulationApacExports", () => {
     expect(await screen.findByText(REGULATION_APAC_ERRORS[code])).not.toBeNull();
   });
 
-  it("o faturista gera; o regulador não chega aqui", async () => {
+  // Q46/Q47: o api manda só { authorization_id, reason } (sem referência do pedido nem procedimento): a linha mostra a autorização.
+  it("gerar com APAC fora desta remessa: o título, uma linha por item com a autorização e a frase; código novo cru; nunca o nome", async () => {
+    mocked(api.createApacExport).mockResolvedValue({ ...apacExport({ id: "ae2", version: 2 }), amount_cents: 77_134, skipped: [
+      { authorization_id: "0b9e6f1c-1111-4c3a-9d2e-aaaaaaaaaaaa", reason: "missing_demographics" },
+      { authorization_id: "0b9e6f1c-2222-4c3a-9d2e-bbbbbbbbbbbb", reason: "motivo_novo" } ] });
+    setup();
+    await choose();
+    await screen.findByText("3");
+    fireEvent.click(screen.getByRole("button", { name: "Gerar remessa" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    expect(await screen.findByText("Remessa gerada.")).not.toBeNull();
+    const out = screen.getByRole("region", { name: "APAC fora desta remessa" });
+    expect(within(out).getByText("APAC fora desta remessa")).not.toBeNull();
+    const first = within(out).getByRole("row", { name: /0b9e6f1c-1111/ });
+    expect(within(first).getByText("cadastro do paciente incompleto (CEP, sexo, nascimento ou CNS): complete o cadastro e gere outra versão")).not.toBeNull();
+    expect(within(within(out).getByRole("row", { name: /0b9e6f1c-2222/ })).getByText("motivo_novo")).not.toBeNull();
+    expect(out.textContent?.includes("Joana")).toBe(false);
+    // Trocar a competência tira a lista da remessa anterior.
+    fireEvent.change(screen.getByLabelText("Competência"), { target: { value: "202611" } });
+    expect(screen.queryByRole("region", { name: "APAC fora desta remessa" })).toBeNull();
+  });
+
+  it("422 nothing_to_export com pendências: a frase da Q47 e a lista", async () => {
+    mocked(api.createApacExport).mockRejectedValue(new ApiError(422, { error: "nothing_to_export",
+      skipped: [ { authorization_id: "0b9e6f1c-3333-4c3a-9d2e-cccccccccccc", reason: "principal_not_performed" } ] }, "422"));
+    setup();
+    await choose();
+    await screen.findByText("3");
+    fireEvent.click(screen.getByRole("button", { name: "Gerar remessa" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    expect(await screen.findByText("nenhuma APAC desta competência entrou na remessa: corrija as pendências abaixo e gere outra versão")).not.toBeNull();
+    const out = screen.getByRole("region", { name: "APAC fora desta remessa" });
+    expect(within(out).getByText("APAC vencida sem o procedimento principal realizado: não vai à remessa")).not.toBeNull();
+    expect(screen.queryByText("Remessa gerada.")).toBeNull();
+  });
+
+    it("o faturista gera; o regulador não chega aqui", async () => {
     setup([ "care_regulator" ]);
     expect(await screen.findByText(REGULATION_NO_ROLE)).not.toBeNull();
     expect(api.listApacExports).not.toHaveBeenCalled();

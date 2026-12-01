@@ -1,25 +1,28 @@
 // RegulationApacExports (módulo 26b, Task 10): arquivo da APAC da rede própria por unidade e competência. Lista as versões geradas,
 // baixa uma (o api grava a trilha) e gera nova (step-up). Só entram as APAC com procedimento realizado e as OCI concluídas (Q23).
-// Nada de laudo ou CID: a lista traz só contagem e conferência (SHA-256).
+// Nada de laudo ou CID: a lista traz só contagem e conferência (SHA-256). Q46/Q47: as APAC deixadas fora do arquivo (o `skipped` do POST,
+// ou do 422 `nothing_to_export`) aparecem em "APAC fora desta remessa", uma linha por autorização com a frase do motivo (código novo cru).
+// O api manda só o id da autorização e o motivo: a linha mostra o id, nunca dado do paciente.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createApacExport, fetchApacExportFile, listAllUnits, listApacExports } from "../lib/api";
-import type { ApacExport } from "../lib/api";
+import type { ApacExport, ApacExportSkipped } from "../lib/api";
 import { competenceLabel, competenceOptions } from "../lib/competence";
 import { cityIsoDate, fmtDateTime } from "../lib/format";
-import { APAC_EXPORTS_KEY, STATIC_QUERY, regulationApacError } from "../lib/regulationApac";
+import { APAC_EXPORTS_KEY, STATIC_QUERY, apacExportError, regulationApacError, skippedOf, skippedReasonText } from "../lib/regulationApac";
 import { Panel } from "../components/Panel";
 import { DataTable } from "../components/DataTable";
 import { SensitiveAction } from "../components/SensitiveAction";
 import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../components/formStyles";
 import { saveFile } from "./lab/saveFile";
-import { alert, fieldLabel, muted, okText, row, stack } from "./exams/styles";
+import { alert, box, fieldLabel, muted, okText, row, stack, title } from "./exams/styles";
 import { ApacGate } from "./regulation/apac/ApacGate";
 
 const UNITS_KEY = "regulationExportUnits";
 export const APAC_GENERATE_NOTE = "Gera o arquivo das APAC emitidas para esta unidade com procedimento realizado nesta competência e das OCI concluídas nela. Confira no VERSIA antes de usar.";
 const GENERATED_TEXT = "Remessa gerada.";
 const EMPTY_TEXT = "nenhuma remessa gerada para esta unidade nesta competência";
+export const SKIPPED_TITLE = "APAC fora desta remessa";
 
 export function RegulationApacExports({ today, onGoToSecurity }: { today?: string; onGoToSecurity?: () => void } = {}) {
   return (
@@ -38,6 +41,8 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
   const [ notice, setNotice ] = useState<string | null>(null);
   const [ failure, setFailure ] = useState<string | null>(null);
   const [ downloading, setDownloading ] = useState(false);
+  // As deixadas de fora na última geração (desta unidade e competência); trocar uma das duas as tira.
+  const [ skipped, setSkipped ] = useState<ApacExportSkipped[]>([]);
   const busy = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -74,13 +79,13 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
       <div style={stack}>
         <div style={row}>
           <label style={fieldLabel}>Unidade
-            <select value={unitId} style={inputStyle} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}>
+            <select value={unitId} style={inputStyle} onChange={(e) => { setChosen(e.target.value); setNotice(null); setSkipped([]); }}>
               <option value="">escolha…</option>
               {list.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
           </label>
           <label style={fieldLabel}>Competência
-            <select value={competence} style={inputStyle} onChange={(e) => { setCompetence(e.target.value); setNotice(null); }}>
+            <select value={competence} style={inputStyle} onChange={(e) => { setCompetence(e.target.value); setNotice(null); setSkipped([]); }}>
               {competences.map((c) => <option key={c} value={c}>{competenceLabel(c)}</option>)}
             </select>
           </label>
@@ -91,7 +96,7 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
         {exports.isError && <p role="alert" style={alert}>{regulationApacError(exports.error)}</p>}
         <div style={row}>
           <button type="button" disabled={generating || unitId === ""} style={generating || unitId === "" ? disabledButtonStyle : buttonStyle}
-            onClick={() => { setNotice(null); setFailure(null); setGenerating(true); }}>Gerar remessa</button>
+            onClick={() => { setNotice(null); setFailure(null); setSkipped([]); setGenerating(true); }}>Gerar remessa</button>
         </div>
         {generating && (
           <SensitiveAction
@@ -100,14 +105,34 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
             description={APAC_GENERATE_NOTE}
             requiresStepUp
             run={async () => {
-              await createApacExport(unitId, competence);
+              setSkipped([]);
+              try {
+                const created = await createApacExport(unitId, competence);
+                if (alive.current) setSkipped(created.skipped ?? []);
+              } catch (err) {
+                if (alive.current) setSkipped(skippedOf(err));
+                throw err;
+              }
               await qc.invalidateQueries({ queryKey: [ APAC_EXPORTS_KEY ] });
             }}
             onDone={() => { setGenerating(false); setNotice(GENERATED_TEXT); }}
             onCancel={() => setGenerating(false)}
             onGoToSecurity={onGoToSecurity}
-            translateError={regulationApacError}
+            translateError={apacExportError}
           />
+        )}
+        {skipped.length > 0 && (
+          <section aria-label={SKIPPED_TITLE} style={box}>
+            <h4 style={title}>{SKIPPED_TITLE}</h4>
+            <DataTable<ApacExportSkipped>
+              label={SKIPPED_TITLE}
+              cols={[
+                { label: "Autorização", w: "1.2fr", card: "title", render: (x) => <span className="mono" style={{ wordBreak: "break-all" }}>{x.authorization_id}</span> },
+                { label: "Motivo", w: "2fr", render: (x) => skippedReasonText(x.reason) }
+              ]}
+              rows={skipped} rowKey={(x) => `${x.authorization_id}-${x.reason}`} empty=""
+            />
+          </section>
         )}
         {exports.isPending && unitId !== "" ? <p className="mono" style={muted}>carregando…</p>
           : (

@@ -3,7 +3,7 @@
 // de certo. Código novo do api aparece cru; nenhuma frase repete valor enviado (CID, laudo, motivo, procedimentos).
 import { ApiError, errorCode } from "./api";
 import type {
-  AihCharacter, AuthorizationKind, CodeName, FpoLevel, FpoLine, Financing, NumberRangeInput, OciItem, RegulationLaudo, RegulationLaudoInput,
+  AihCharacter, ApacExportSkipped, AuthorizationKind, CodeName, FpoLevel, FpoLine, Financing, NumberRangeInput, OciItem, RegulationLaudo, RegulationLaudoInput,
   RegulationRequest, RequestedProcedure, RequestedProcedureInput
 } from "./api";
 import { BILLING_CLERK_ROLE } from "./billing";
@@ -457,6 +457,33 @@ export function regulationApacError(err: unknown): string {
       : "este procedimento já foi realizado: o papel dele no pedido não muda";
   }
   return regulationApacErrorText(code) ?? regulationError(err);
+}
+
+// ─── Remessa APAC: APAC fora desta remessa (Q46, Q47) ─────────────────────
+// O motivo de cada APAC deixada fora do arquivo; código novo do api aparece cru (frase nova pelo coordenador).
+const SKIPPED_REASON: Record<string, string> = {
+  oci_without_secondary: "OCI encerrada sem secundário realizado nesta unidade: confira os procedimentos realizados",
+  missing_demographics: "cadastro do paciente incompleto (CEP, sexo, nascimento ou CNS): complete o cadastro e gere outra versão",
+  missing_patient_cns: "paciente sem CNS: complete o cadastro e gere outra versão",
+  missing_requester_cns: "profissional solicitante sem CNS: complete o cadastro do profissional e gere outra versão",
+  missing_authorizer: "autorizador ausente: confira quem autorizou e o cadastro dele, e gere outra versão",
+  missing_cid: "laudo sem CID principal: cancele e refaça o pedido com o laudo completo",
+  missing_cbo: "solicitante sem CBO: complete o cadastro do profissional e gere outra versão",
+  invalid_field: "um campo não passa na validação do layout da APAC: confira os cadastros e gere outra versão",
+  principal_not_performed: "APAC vencida sem o procedimento principal realizado: não vai à remessa"
+};
+export const skippedReasonText = (code: string): string => (has(SKIPPED_REASON, code) ? SKIPPED_REASON[code] : code);
+const NOTHING_WITH_SKIPPED = "nenhuma APAC desta competência entrou na remessa: corrija as pendências abaixo e gere outra versão";
+
+// O `skipped` do 422 `nothing_to_export` (no corpo, ao lado do `error`); outra recusa ou corpo estranho → lista vazia.
+export function skippedOf(err: unknown): ApacExportSkipped[] {
+  if (!(err instanceof ApiError) || errorCode(err) !== "nothing_to_export") return [];
+  const list = (err.body as { skipped?: unknown } | null)?.skipped;
+  return Array.isArray(list) ? list.filter((x): x is ApacExportSkipped => !!x && typeof (x as ApacExportSkipped).reason === "string") : [];
+}
+// Q47: com pendências listadas, a frase manda corrigi-las; sem nenhuma, a frase da Task 10 (nada realizado nesta competência).
+export function apacExportError(err: unknown): string {
+  return skippedOf(err).length > 0 ? NOTHING_WITH_SKIPPED : regulationApacError(err);
 }
 
 // No encerramento da OCI os dois códigos `oci_*` dizem o que falta para concluir (A11); o resto é a recusa de sempre.
