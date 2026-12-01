@@ -2,14 +2,15 @@
 // baixa uma (o api grava a trilha) e gera nova (step-up). Só entram as APAC com procedimento realizado e as OCI concluídas (Q23).
 // Nada de laudo ou CID: a lista traz só contagem e conferência (SHA-256). Q46/Q47: as APAC deixadas fora do arquivo (o `skipped` do POST,
 // ou do 422 `nothing_to_export`) aparecem em "APAC fora desta remessa", uma linha por autorização com a frase do motivo (código novo cru).
-// O api manda só o id da autorização e o motivo: a linha mostra o id, nunca dado do paciente.
+// Q74: a linha mostra a referência do pedido e o principal (SIGTAP formatado), nunca dado do paciente; item de api sem a Q74 (só a
+// autorização e o motivo) mostra o id da autorização.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createApacExport, fetchApacExportFile, listAllUnits, listApacExports } from "../lib/api";
 import type { ApacExport, ApacExportSkipped } from "../lib/api";
 import { competenceLabel, competenceOptions } from "../lib/competence";
 import { cityIsoDate, fmtDateTime } from "../lib/format";
-import { APAC_EXPORTS_KEY, STATIC_QUERY, apacExportError, regulationApacError, skippedOf, skippedReasonText } from "../lib/regulationApac";
+import { APAC_EXPORTS_KEY, STATIC_QUERY, apacExportError, fmtSigtap, regulationApacError, skippedOf, skippedReasonText } from "../lib/regulationApac";
 import { Panel } from "../components/Panel";
 import { DataTable } from "../components/DataTable";
 import { SensitiveAction } from "../components/SensitiveAction";
@@ -127,7 +128,10 @@ function Body({ today, onGoToSecurity }: { today: string; onGoToSecurity?: () =>
             <DataTable<ApacExportSkipped>
               label={SKIPPED_TITLE}
               cols={[
-                { label: "Autorização", w: "1.2fr", card: "title", render: (x) => <span className="mono" style={{ wordBreak: "break-all" }}>{x.authorization_id}</span> },
+                { label: "Pedido", w: "1fr", card: "title", render: (x) => (
+                  <span className="mono" style={{ wordBreak: "break-all" }}>{x.request_ref ?? x.authorization_id}</span>
+                ) },
+                { label: "Procedimento principal", w: "1fr", render: (x) => <span className="mono">{x.sigtap_code ? fmtSigtap(x.sigtap_code) : "—"}</span> },
                 { label: "Motivo", w: "2fr", render: (x) => skippedReasonText(x.reason) }
               ]}
               rows={skipped} rowKey={(x) => `${x.authorization_id}-${x.reason}`} empty=""

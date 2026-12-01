@@ -109,11 +109,13 @@ describe("RegulationApacExports", () => {
     expect(await screen.findByText(REGULATION_APAC_ERRORS[code])).not.toBeNull();
   });
 
-  // Q46/Q47: o api manda só { authorization_id, reason } (sem referência do pedido nem procedimento): a linha mostra a autorização.
-  it("gerar com APAC fora desta remessa: o título, uma linha por item com a autorização e a frase; código novo cru; nunca o nome", async () => {
+  // Q46/Q47/Q74: cada item traz a referência do pedido e o principal; a linha os mostra (nunca dado da pessoa, que o item não tem).
+  it("gerar com APAC fora desta remessa: o título, uma linha por item com a referência, o principal e a frase; código novo cru", async () => {
     mocked(api.createApacExport).mockResolvedValue({ ...apacExport({ id: "ae2", version: 2 }), amount_cents: 77_134, skipped: [
-      { authorization_id: "0b9e6f1c-1111-4c3a-9d2e-aaaaaaaaaaaa", reason: "missing_demographics" },
-      { authorization_id: "0b9e6f1c-2222-4c3a-9d2e-bbbbbbbbbbbb", reason: "motivo_novo" } ] });
+      { authorization_id: "0b9e6f1c-1111-4c3a-9d2e-aaaaaaaaaaaa", regulation_request_id: "rr1", request_ref: "A1B2C3D4", sigtap_code: "0301010072",
+        reason: "missing_demographics" },
+      { authorization_id: "0b9e6f1c-2222-4c3a-9d2e-bbbbbbbbbbbb", regulation_request_id: "rr2", request_ref: "FFEE0011", sigtap_code: null,
+        reason: "motivo_novo" } ] });
     setup();
     await choose();
     await screen.findByText("3");
@@ -122,13 +124,30 @@ describe("RegulationApacExports", () => {
     expect(await screen.findByText("Remessa gerada.")).not.toBeNull();
     const out = screen.getByRole("region", { name: "APAC fora desta remessa" });
     expect(within(out).getByText("APAC fora desta remessa")).not.toBeNull();
-    const first = within(out).getByRole("row", { name: /0b9e6f1c-1111/ });
+    const first = within(out).getByRole("row", { name: /A1B2C3D4/ });
+    expect(within(first).getByText("03.01.01.007-2")).not.toBeNull();
     expect(within(first).getByText("cadastro do paciente incompleto (CEP, sexo, nascimento ou CNS): complete o cadastro e gere outra versão")).not.toBeNull();
-    expect(within(within(out).getByRole("row", { name: /0b9e6f1c-2222/ })).getByText("motivo_novo")).not.toBeNull();
-    expect(out.textContent?.includes("Joana")).toBe(false);
+    const second = within(out).getByRole("row", { name: /FFEE0011/ });
+    expect(within(second).getByText("motivo_novo")).not.toBeNull();
+    expect(within(second).getByText("—")).not.toBeNull();
+    // A referência do pedido no lugar do id da autorização.
+    expect(out.textContent?.includes("0b9e6f1c")).toBe(false);
     // Trocar a competência tira a lista da remessa anterior.
     fireEvent.change(screen.getByLabelText("Competência"), { target: { value: "202611" } });
     expect(screen.queryByRole("region", { name: "APAC fora desta remessa" })).toBeNull();
+  });
+
+  it("api velho: item só com authorization_id e reason mostra a autorização", async () => {
+    mocked(api.createApacExport).mockResolvedValue({ ...apacExport({ id: "ae2", version: 2 }), skipped: [
+      { authorization_id: "0b9e6f1c-1111-4c3a-9d2e-aaaaaaaaaaaa", reason: "missing_cid" } ] });
+    setup();
+    await choose();
+    await screen.findByText("3");
+    fireEvent.click(screen.getByRole("button", { name: "Gerar remessa" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    const out = await screen.findByRole("region", { name: "APAC fora desta remessa" });
+    const row = within(out).getByRole("row", { name: /0b9e6f1c-1111/ });
+    expect(within(row).getByText("laudo sem CID principal: cancele e refaça o pedido com o laudo completo")).not.toBeNull();
   });
 
   it("422 nothing_to_export com pendências: a frase da Q47 e a lista", async () => {
@@ -145,7 +164,7 @@ describe("RegulationApacExports", () => {
     expect(screen.queryByText("Remessa gerada.")).toBeNull();
   });
 
-    it("o faturista gera; o regulador não chega aqui", async () => {
+  it("o faturista gera; o regulador não chega aqui", async () => {
     setup([ "care_regulator" ]);
     expect(await screen.findByText(REGULATION_NO_ROLE)).not.toBeNull();
     expect(api.listApacExports).not.toHaveBeenCalled();

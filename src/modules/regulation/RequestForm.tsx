@@ -10,7 +10,7 @@
 // saem, com a frase, e o envio leva só o que o 26a complementa (justificativa, CIAP-2, cor).
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { errorCode, getApacOptions, type AuthorizationKind, type RegulationRequestInput, type RegulationType, type RiskColor } from "../../lib/api";
+import { ApiError, errorCode, getApacOptions, type AuthorizationKind, type RegulationRequestInput, type RegulationType, type RiskColor } from "../../lib/api";
 import {
   COLORS, EMPTY_DRAFT, JUSTIFICATION_MAX, allowedTypes, cid10IsKept, diagnosisRule, regulationError, requestBody, requestProblem, typeLabel,
   type RequestDraft, type RequestField
@@ -62,8 +62,10 @@ export function RequestForm({
   const [ laudoErrors, setLaudoErrors ] = useState<LaudoProblems>({});
   const [ rowErrors, setRowErrors ] = useState<RowProblem[]>([]);
   const [ busy, setBusy ] = useState(false);
-  // Q35: "read" = o laudo lido já veio assinado; "refused" = o api recusou com `laudo_signed`.
-  const [ signed, setSigned ] = useState<"read" | "refused" | null>(laudoSigned ? "read" : null);
+  // Q35: "read" = o laudo lido já veio assinado (derivado do prop: o "Recarregar" que traz o `signed_at` chega aqui); "refused" = o api
+  // recusou com `laudo_signed` (api sem a Q74 ou assinatura concluída entre a leitura e o envio).
+  const [ refusedSigned, setRefusedSigned ] = useState(false);
+  const signed: "read" | "refused" | null = refusedSigned ? "refused" : laudoSigned ? "read" : null;
   const refs = useRef<Partial<Record<RequestField, HTMLElement | null>>>({});
   const laudoRefs = useRef<Partial<Record<LaudoField, HTMLElement | null>>>({});
   const rowRefs = useRef<Record<number, HTMLElement | null>>({});
@@ -164,8 +166,9 @@ export function RequestForm({
     const code = errorCode(err);
     const index = procedureIndexOf(err);
     const where = laudoFieldOf(err);
-    if (complement && byLaudo && code === "laudo_signed") { setSigned("refused"); setLaudoErrors({}); setRowErrors([]); setMessage(null); return; }
-    const whole = code !== undefined && (OCI_WHOLE.includes(code) || (code === "procedure_already_performed" && index === null));
+    if (complement && byLaudo && code === "laudo_signed") { setRefusedSigned(true); setLaudoErrors({}); setRowErrors([]); setMessage(null); return; }
+    const path = err instanceof ApiError ? (err.body as { path?: unknown } | null)?.path : null;
+    const whole = code !== undefined && (OCI_WHOLE.includes(code) || (code === "procedure_already_performed" && path === "procedures"));
     if (withLaudo && whole) setRowErrors([ { index: 0, text } ]);
     else if (withLaudo && index !== null) setRowErrors([ { index, text } ]);
     else if (withLaudo && where !== null && !(where === "cid10" && cidReadOnly)) setLaudoErrors({ [where]: text });

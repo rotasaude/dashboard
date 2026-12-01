@@ -159,7 +159,7 @@ function ReturnedList({ unit, cid10Allowed, optionsError, apac }: {
         </div>
         <RequestForm key={editing.id} cbo={unit.cbo} cid10Allowed={cid10Allowed ?? false} mode="complement" submitLabel="Enviar complemento"
           initial={draftFromRequest(editing)} clearMessageKey={cleared} onSubmit={(body) => send(editing, body)} onCancel={close}
-          apac={apac} initialApac={apacDraftFrom(editing)} laudoSigned={editing.laudo?.signature?.mode === "digital"} />
+          apac={apac} initialApac={apacDraftFrom(editing)} laudoSigned={editing.laudo?.signed_at != null} />
         {stale && (
           <div style={row}>
             <button type="button" style={buttonStyle} onClick={() => void reload(editing.id)}>Recarregar</button>

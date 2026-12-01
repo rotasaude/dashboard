@@ -5,7 +5,7 @@
 // Rascunho que deixou de valer não trava nada: o api devolve `regulation_not_sent` e a tela o marca "não enviado".
 // Leitura nominal (grava trilha): uma vez, sem polling; relê só depois de criar, editar, retirar ou por `refreshKey`.
 // Módulo 26b: com `care_regulation_apac`, o pedido por laudo (APAC, OCI e AIH) no mesmo formulário; a linha mostra o tipo fora do BPA e,
-// no pedido por laudo já enviado, "Laudo em PDF" ao lado da guia e o marcador da assinatura do laudo.
+// no pedido por laudo já enviado, "Laudo em PDF" ao lado da guia e, com o `signed_at` (Q74), o marcador do laudo assinado.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -18,7 +18,7 @@ import {
   draftsNote, notSentReason, regulationError, statusLabel, statusTone, typeLabel
 } from "../../lib/regulation";
 import { apacDraftFrom, isLaudoKind, kindLongLabel, kindOf } from "../../lib/regulationApac";
-import { signatureMarker } from "../../lib/signature";
+import { fmtDateTime } from "../../lib/format";
 import { Tag } from "../../components/Tag";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { buttonStyle, secondaryButtonStyle } from "../../components/formStyles";
@@ -26,8 +26,8 @@ import { alert, box, muted, row, title } from "../exams/styles";
 import { RequestForm } from "../regulation/RequestForm";
 import { openLaudo } from "../regulation/openGuide";
 
-// Q12: o laudo no papel (sem certificado ou sem CPF do paciente).
-export const LAUDO_PAPER_NOTE = "sem certificado ou sem CPF do paciente: imprima o laudo e assine à mão";
+// Q74: o laudo assinado (assinatura concluída) pelo `signed_at`; sem ele, nenhum marcador.
+const LAUDO_SIGNED_LABEL = "assinada digitalmente";
 
 interface Props {
   consultationId: string;
@@ -144,8 +144,7 @@ export function RegulationRequestsField(props: Props) {
             const unsent = mode === "addendum" && draft;
             const missed = unsent ? notSent.get(r.id) : undefined;
             const kind = kindOf(r);
-            const signature = r.laudo?.signature ?? null;
-            const marker = signature ? signatureMarker(signature, { settled: true }) : null;
+            const signedAt = r.laudo?.signed_at ?? null;
             return (
               <li key={r.id} aria-label={r.target.name} style={item}>
                 <div style={row}>
@@ -156,13 +155,12 @@ export function RegulationRequestsField(props: Props) {
                   {unsent ? <Tag tone="warn">{NOT_SENT_LABEL}</Tag> : <Tag tone={statusTone(r.status)}>{statusLabel(r.status)}</Tag>}
                 </div>
                 {missed && <small style={reasonText}>{notSentReason(missed)}</small>}
-                {marker && (
+                {signedAt && (
                   <div style={row}>
-                    <Tag tone={marker.tone}>{marker.label}</Tag>
-                    {marker.detail && <span style={muted}>{marker.detail}</span>}
+                    <Tag tone="ok">{LAUDO_SIGNED_LABEL}</Tag>
+                    <span style={muted}>{fmtDateTime(signedAt)}</span>
                   </div>
                 )}
-                {signature?.mode === "manual" && <small style={reasonText}>{LAUDO_PAPER_NOTE}</small>}
                 <div style={row}>
                   {draft ? (
                     <>

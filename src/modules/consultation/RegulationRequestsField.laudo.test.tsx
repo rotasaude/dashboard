@@ -8,6 +8,7 @@ vi.mock("../../lib/api", async (importOriginal) => ({ ...(await importOriginal<t
   deleteRegulationRequest: vi.fn(), fetchRegulationLaudoPdf: vi.fn(), getApacOptions: vi.fn(), listCompatibleTargets: vi.fn() }));
 import * as api from "../../lib/api";
 import { ApiError, type SignatureFile } from "../../lib/api";
+import { fmtDateTime } from "../../lib/format";
 import { RegulationRequestsField } from "./RegulationRequestsField";
 import { LAUDO_POPUP_BLOCKED } from "../regulation/openGuide";
 import { renderWithProviders } from "../../test/campaignFixtures";
@@ -76,19 +77,18 @@ describe("RegulationRequestsField — pedido por laudo (26b)", () => {
     expect(mocked(api.fetchRegulationLaudoPdf)).not.toHaveBeenCalled();
   });
 
-  it("marcador da assinatura do laudo; no papel, a frase de imprimir e assinar à mão", async () => {
+  it("Q74: o marcador da assinatura do laudo sai do signed_at; sem ele, nenhum marcador", async () => {
     mocked(api.listConsultationRegulationRequests).mockResolvedValue([
-      ociRequest({ status: "pending", laudo: laudo({ signature: { mode: "manual" } }) }),
+      ociRequest({ status: "pending", laudo: laudo({ signed_at: null }) }),
       ociRequest({ id: "rr2", status: "pending", target: { code: "0901010022", name: "OCI de oftalmologia" },
-        laudo: laudo({ signature: { mode: "digital", verification: "valid", signer_name: "Dra. Helena Prado" } }) })
+        laudo: laudo({ signed_at: "2026-11-20T10:00:00-03:00" }) })
     ]);
     mount();
-    const paper = await screen.findByRole("listitem", { name: "OCI avaliação diagnóstica de cardiopatia" });
-    expect(within(paper).getByText("assinatura à mão (papel)")).not.toBeNull();
-    expect(within(paper).getByText("sem certificado ou sem CPF do paciente: imprima o laudo e assine à mão")).not.toBeNull();
-    const digital = screen.getByRole("listitem", { name: "OCI de oftalmologia" });
-    expect(within(digital).getByText("assinada digitalmente")).not.toBeNull();
-    expect(within(digital).queryByText(/imprima o laudo/)).toBeNull();
+    const unsigned = await screen.findByRole("listitem", { name: "OCI avaliação diagnóstica de cardiopatia" });
+    expect(within(unsigned).queryByText("assinada digitalmente")).toBeNull();
+    const signed = screen.getByRole("listitem", { name: "OCI de oftalmologia" });
+    expect(within(signed).getByText("assinada digitalmente")).not.toBeNull();
+    expect(within(signed).getByText(fmtDateTime("2026-11-20T10:00:00-03:00"))).not.toBeNull();
   });
 
   it("o rascunho por laudo abre em Editar com o instrumento, o laudo e os secundários", async () => {

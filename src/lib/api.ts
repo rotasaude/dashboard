@@ -4641,8 +4641,8 @@ export interface RegulationRequest {
   authorization: {
     offer_id: string; provider: { id: string; name: string; kind: ProviderKind | string }; month: string;
     skip_reason: string | null; at: string; by: { name: string };
-    // Módulo 26b (CareRegulation::Json#apac_authorization): opcionais para o api sem o 26b. O api final não manda `id` (a revisão usa o
-    // `ReviewItem.id`) nem `budget_source` (a fonte orçamentária fica gravada, mas não volta no pedido).
+    // Módulo 26b (CareRegulation::Json#apac_authorization): opcionais para o api sem o 26b. O api não manda `id` (a revisão usa o
+    // `ReviewItem.id`); `budget_source` volta desde a Q74 (nulo fora dos créditos).
     id?: string; number?: string | null; authorization_kind?: AuthorizationKind | (string & {}); stage?: AuthorizationStage | (string & {});
     valid_from_competence?: string | null; valid_until_competence?: string | null; financing?: Financing | (string & {}) | null;
     faec_program?: string | null; budget_source?: string | null; reserved_cents?: number | null;
@@ -4873,10 +4873,10 @@ export type AihCharacter = "elective" | "urgent";
 export type AuthorizationMoment = "before" | "after";
 export type OciOutcome = "concluded" | "not_concluded";                // Q7
 // Q13: só no detalhe, no 201 e na lista da própria consulta; nunca na fila. Q6: o `cid_principal` é o `cid10` do pedido.
-// O api final (CareRegulation::Json#laudo_json) não manda a assinatura do laudo: `signature` fica opcional, para quando mandar.
+// Q74: `signed_at` = o instante da assinatura concluída (nulo enquanto não assinado); opcional para o api sem a Q74.
 export interface RegulationLaudo {
   clinical_summary: string; cid_principal?: string | null; cid_secondary: string | null; findings: string | null;
-  character: AihCharacter | (string & {}) | null; clinic: string | null; version: number; signature?: SignatureBlock | null;
+  character: AihCharacter | (string & {}) | null; clinic: string | null; version: number; signed_at?: string | null;
 }
 export interface RegulationLaudoInput {
   clinical_summary: string; cid_secondary?: string | null; findings?: string | null; character?: AihCharacter; clinic?: string;
@@ -4950,8 +4950,11 @@ export interface ApacExport {
   id: string; competence: string; health_unit: { id: string; name: string }; apacs: number; sha256: string;
   layout_version: string | null; version: number; generated_at: string; generated_by: { name: string | null } | null;
 }
-// Q46/Q47: a APAC deixada fora do arquivo, só com o id da autorização e o motivo (sem referência do pedido nem procedimento no api).
-export interface ApacExportSkipped { authorization_id: string; reason: string }
+// Q46/Q47/Q74: a APAC deixada fora do arquivo: a autorização, o pedido (id e referência) e o principal; sem dado da pessoa. Os três do
+// pedido e do principal são opcionais para o api sem a Q74; `sigtap_code` nulo sem principal.
+export interface ApacExportSkipped {
+  authorization_id: string; regulation_request_id?: string; request_ref?: string; sigtap_code?: string | null; reason: string;
+}
 // O POST devolve a remessa com o valor SIGTAP e as deixadas de fora; o 422 `nothing_to_export` traz `skipped` no corpo.
 export interface ApacExportCreated extends ApacExport { amount_cents?: number; skipped?: ApacExportSkipped[] }
 export interface OciQueueExport { id: string; competence: string; rows: number; sha256: string; version: number; generated_at: string }

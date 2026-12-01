@@ -310,9 +310,8 @@ describe("RegulationReturned", () => {
       expect(await screen.findByText("Pedido complementado: voltou para a fila da regulação, com a data do pedido original.")).not.toBeNull();
     });
 
-    it("Q35: laudo que já vem assinado abre sem os campos do laudo, com a frase", async () => {
-      const signed = ociRequest({ status: "returned", version: 4, events: RETURNED.events,
-        laudo: laudo({ signature: { mode: "digital", signature_id: "sg1", signed_at: "2026-11-20T10:00:00-03:00", verification: "valid" } }) });
+    it("Q35/Q74: laudo que já vem assinado (signed_at) abre sem os campos do laudo, com a frase", async () => {
+      const signed = ociRequest({ status: "returned", version: 4, events: RETURNED.events, laudo: laudo({ signed_at: "2026-11-20T10:00:00-03:00" }) });
       mocked(api.listReturnedRequests).mockResolvedValue(page([ signed ]));
       renderWithProviders(<RegulationReturned />);
       fireEvent.click(await screen.findByRole("button", { name: "Complementar" }));
@@ -321,6 +320,26 @@ describe("RegulationReturned", () => {
       fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
       await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenCalledWith("rr1",
         { justification: OCI_RETURNED.justification, suggested_color: "yellow", version: 4 }));
+    });
+
+    it("Q74: o 'Recarregar' que traz o laudo assinado esconde os campos no formulário aberto; o digitado na justificativa fica", async () => {
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ OCI_RETURNED ]));
+      mocked(api.complementRegulationRequest).mockRejectedValueOnce(new ApiError(409, { error: "stale_version" }, "409"))
+        .mockResolvedValue(ociRequest({ status: "pending", version: 6 }));
+      renderWithProviders(<RegulationReturned />);
+      fireEvent.click(await screen.findByRole("button", { name: "Complementar" }));
+      fireEvent.change(screen.getByLabelText("Justificativa"), { target: { value: "Resultado do teste ergométrico anexado ao prontuário." } });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      const reload = await screen.findByRole("button", { name: "Recarregar" });
+      expect(screen.getByLabelText("Resumo clínico (laudo)")).not.toBeNull();
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ { ...OCI_RETURNED, version: 5, laudo: laudo({ signed_at: "2026-11-21T08:00:00-03:00" }) } ]));
+      fireEvent.click(reload);
+      expect(await screen.findByText(SIGNED_TEXT)).not.toBeNull();
+      expect(screen.queryByLabelText("Resumo clínico (laudo)")).toBeNull();
+      expect((screen.getByLabelText("Justificativa") as HTMLTextAreaElement).value).toBe("Resultado do teste ergométrico anexado ao prontuário.");
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenLastCalledWith("rr1",
+        { justification: "Resultado do teste ergométrico anexado ao prontuário.", suggested_color: "yellow", version: 5 }));
     });
 
     it("procedure_already_performed: 'procedures' acima dos secundários; 'procedures[2]' na linha do secundário 2; o digitado fica", async () => {
