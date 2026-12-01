@@ -1,5 +1,5 @@
 import type {
-  ApacExport, ApacOptions, ApacSettings, AuthorizationPreview, FpoImportDetail, FpoLine, NumberRange, OciItem, OciQueueExport,
+  ApacExport, ApacOptions, ApacSettings, AuthorizationPreview, FpoImportDetail, FpoImportRow, FpoLine, NumberRange, OciItem, OciQueueExport,
   RegulationLaudo, RegulationRequest, RegulationTarget, RequestedProcedure, ReviewItem, SessionUser
 } from "../lib/api";
 import { ECO, regRequest } from "./regulationFixtures";
@@ -19,7 +19,7 @@ export const COLECISTO: RegulationTarget = { type: "procedure", code: "040703002
 export const ECO_BPA: RegulationTarget = ECO;
 
 export function laudo(over: Partial<RegulationLaudo> = {}): RegulationLaudo {
-  return { clinical_summary: "Opacidade do cristalino com baixa de acuidade.", cid_secondary: null, findings: null, character: null, clinic: null, version: 1, signature: null, ...over };
+  return { clinical_summary: "Opacidade do cristalino com baixa de acuidade.", cid_secondary: null, findings: null, character: null, clinic: null, version: 1, ...over };
 }
 export function aihLaudo(over: Partial<RegulationLaudo> = {}): RegulationLaudo {
   return laudo({ character: "elective", clinic: "01", ...over });
@@ -95,13 +95,19 @@ export function fpoImport(over: Partial<FpoImportDetail> = {}): FpoImportDetail 
   return {
     id: "fi1", status: "validated", version: 1, created_at: "2026-12-01T08:00:00-03:00", applied_at: null,
     report: { rows_valid: 2, rows_error: 1, errors_by_code: { invalid_faec_program: 1 },
-      totals_by_provider: [ { care_provider_id: "pr1", lines: 2, amount_cents: 1_500_000 } ] },
-    rows: [
-      { line: 2, status: "valid", error_codes: [], cnes: "2384310", level: "procedure", code: "0405050372", financing: "mac", quantity: 100, amount_cents: 1_000_000 },
-      { line: 3, status: "valid", error_codes: [], cnes: "2384310", level: "procedure", code: "0901010014", financing: "mac", quantity: 50, amount_cents: 500_000 },
-      { line: 4, status: "error", error_codes: [ "invalid_faec_program" ], cnes: "2384310", level: "procedure", code: "0405050372", financing: "faec", quantity: 10, amount_cents: 90_000 }
-    ], ...over
+      totals_by_provider: [ { care_provider_id: "pr1", lines: 2, amount_cents: 1_500_000 } ] }, ...over
   };
+}
+// Onda final do api (3): as linhas vêm da listagem paginada (`listFpoImportRows`), não da importação.
+export function fpoImportRows(): FpoImportRow[] {
+  return [
+    { line: 2, status: "valid", error_codes: [], competence: "202612", cnes: "2384310", care_provider_id: "pr1", level: "procedure", code: "0405050372", financing: "mac",
+      faec_program: null, quantity: 100, amount_cents: 1_000_000, complement_cents_per_unit: 0 },
+    { line: 3, status: "valid", error_codes: [], competence: "202612", cnes: "2384310", care_provider_id: "pr1", level: "procedure", code: "0901010014", financing: "mac",
+      faec_program: null, quantity: 50, amount_cents: 500_000, complement_cents_per_unit: 0 },
+    { line: 4, status: "error", error_codes: [ "invalid_faec_program" ], competence: "202612", cnes: "2384310", care_provider_id: "pr1", level: "procedure",
+      code: "0405050372", financing: "faec", faec_program: "999999", quantity: 10, amount_cents: 90_000, complement_cents_per_unit: 0 }
+  ];
 }
 export function ociItem(over: Partial<OciItem> = {}): OciItem {
   return {
@@ -109,7 +115,7 @@ export function ociItem(over: Partial<OciItem> = {}): OciItem {
     authorization_number: "4126200000023", valid_until_competence: "202702",
     secondaries: [ { id: "rp2", sigtap_code: "0301010072", name: "Consulta médica em atenção especializada", performed_at: null },
       { id: "rp3", sigtap_code: "0211020036", name: "Eletrocardiograma", performed_at: null } ],
-    days_open: 12, oncology_alert: false, expired: false, ...over
+    days_open: 12, oncology_alert: false, expired: false, version: 3, ...over
   };
 }
 export function reviewItem(over: Partial<ReviewItem> = {}): ReviewItem {

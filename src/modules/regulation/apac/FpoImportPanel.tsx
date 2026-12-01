@@ -1,11 +1,13 @@
 // Importação conferida da FPO (módulo 26b, Task 7), no molde do "Saldo inicial" do 27b: a planilha é conferida no navegador
 // (extensão, 5 MB antes de ler, cabeçalho de 9 colunas), vai como `{ file_base64 }` sem o nome e sai do estado depois do envio. O relatório
 // vem do api; aplicar (step-up) e descartar mandam a `version` lida. `409 fpo_import_changed`: a frase e uma releitura. Sem lista de
-// importações no api: a tela mostra só a que acabou de enviar.
+// importações no api: a tela mostra só a que acabou de enviar. Onda final do api: a importação vem sem as linhas, que vêm paginadas
+// (`listFpoImportRows`, "Carregar mais"); o relatório do aplicar diz as linhas recusadas na aplicação (o prestador deixou de valer
+// para o teto), que a listagem relida mostra com `provider_not_found`. O api não guarda o arquivo: o descartar não promete apagá-lo.
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ApiError, applyFpoImport, discardFpoImport, fetchFpoImportTemplate, getFpoImport, uploadFpoImport
+  ApiError, applyFpoImport, discardFpoImport, fetchFpoImportTemplate, getFpoImport, listFpoImportRows, uploadFpoImport
 } from "../../../lib/api";
 import type { CareProvider, FpoImportDetail, FpoImportRow } from "../../../lib/api";
 import { describeActionError } from "../../../lib/actionErrors";
@@ -29,7 +31,15 @@ import { alert, box, checkLabel, fieldLabel, grid, list, muted, okText, row, sta
 const NOTE = "A planilha cria as linhas novas e atualiza a quantidade e o valor das que já existem (mesma competência, prestador, nível, código e financiamento). A competência de cada linha vem na planilha.";
 const TEMPLATE_NAME = "modelo-fpo.csv";
 const lines = (n: number) => `${n} ${n === 1 ? "linha" : "linhas"}`;
+// Debaixo da chave do relatório: invalidar/reler o relatório relê as linhas junto.
 const reportKey = (id: string) => [ FPO_IMPORT_KEY, id ] as const;
+const rowsKey = (id: string) => [ FPO_IMPORT_KEY, id, "rows" ] as const;
+export const READ_ONLY_TEXT = "só leitura: esta importação já foi aplicada ou descartada";
+// Frase a aprovar pelo coordenador (onda final: report.lines_refused / refused_lines do apply).
+export function refusedText(refused: number[]): string {
+  const n = refused.length;
+  return `${lines(n)} ${n === 1 ? "ficou" : "ficaram"} de fora na aplicação (o prestador deixou de valer para o teto): ${refused.map((l) => `linha ${l}`).join(", ")}`;
+}
 
 export function FpoImportPanel({ providers, onGoToSecurity }: { providers: CareProvider[]; onGoToSecurity?(): void }) {
   const [ importId, setImportId ] = useState<string | null>(null);
@@ -118,7 +128,6 @@ function Report({ importId, providers, onGoToSecurity }: { importId: string; pro
   const client = useQueryClient();
   const key = reportKey(importId);
   const q = useQuery({ queryKey: key, queryFn: () => getFpoImport(importId), ...STATIC_QUERY });
-  const [ errorsOnly, setErrorsOnly ] = useState(false);
   const [ applying, setApplying ] = useState(false);
   const [ notice, setNotice ] = useState<string | null>(null);
   const [ actError, setActError ] = useState<string | null>(null);
@@ -152,8 +161,8 @@ function Report({ importId, providers, onGoToSecurity }: { importId: string; pro
     }
   }
 
-  const shown = (head?.rows ?? []).filter((r) => !errorsOnly || r.status === "error");
   const status = head ? importStatusView(head.status) : null;
+  const refused = head?.report.refused_lines ?? [];
   return (
     <section aria-label="Importação da programação" style={box}>
       {q.isPending && <p className="mono" style={muted}>carregando…</p>}
@@ -172,7 +181,7 @@ function Report({ importId, providers, onGoToSecurity }: { importId: string; pro
               {head.report.rows_valid > 0
                 ? <button type="button" style={buttonStyle} onClick={() => { setNotice(null); setActError(null); setApplying(true); }}>{`Aplicar ${lines(head.report.rows_valid)}`}</button>
                 : <p style={muted}>nenhuma linha válida para aplicar: corrija a planilha e envie de novo</p>}
-              <ConfirmButton label="Descartar" variant="danger" question="Descartar esta importação? O arquivo é apagado e nenhuma linha muda." onConfirm={discard} />
+              <ConfirmButton label="Descartar" variant="danger" question="Descartar esta importação? Nenhuma linha da programação muda." onConfirm={discard} />
             </div>
           )}
           {head.status === "validated" && applying && (
@@ -191,7 +200,8 @@ function Report({ importId, providers, onGoToSecurity }: { importId: string; pro
               translateError={regulationApacError}
             />
           )}
-          {head.status !== "validated" && <p style={muted}>só leitura: esta importação não tem mais atos</p>}
+          {head.status !== "validated" && <p style={muted}>{READ_ONLY_TEXT}</p>}
+          {refused.length > 0 && <p style={alert}>{refusedText(refused)}</p>}
 
           {Object.keys(head.report.errors_by_code).length > 0 && (
             <div>
@@ -213,31 +223,59 @@ function Report({ importId, providers, onGoToSecurity }: { importId: string; pro
               rows={head.report.totals_by_provider} rowKey={(t) => t.care_provider_id} empty="nenhuma linha válida"
             />
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ ...row, justifyContent: "space-between" }}>
-              <h4 style={title}>Linhas da planilha</h4>
-              <label style={checkLabel}>
-                <input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} />
-                só com erro
-              </label>
-            </div>
-            <DataTable<FpoImportRow>
-              label="Linhas da planilha"
-              cols={[
-                { label: "Linha", w: "0.5fr", card: "title", render: (r) => <span className="mono">{`linha ${r.line}`}</span> },
-                { label: "Situação", w: "0.7fr", render: (r) => (r.status === "valid" ? <Tag tone="ok">válida</Tag> : r.status === "error" ? <Tag tone="down">com erro</Tag> : <Tag>{r.status}</Tag>) },
-                { label: "Erros", w: "2fr", render: (r) => <span>{r.error_codes.map(fpoRowErrorText).join("; ") || "—"}</span> },
-                { label: "CNES", w: "0.8fr", render: (r) => <span className="mono">{r.cnes ?? "—"}</span> },
-                { label: "Nível e código", w: "1.2fr", render: (r) => <span>{r.level ? levelLabel(r.level) : "—"} <span className="mono">{r.code ?? ""}</span></span> },
-                { label: "Financiamento", w: "0.8fr", render: (r) => (r.financing ? financingLabel(r.financing) : "—") },
-                { label: "Quantidade", w: "0.7fr", align: "right", render: (r) => <span className="mono">{r.quantity ?? "—"}</span> },
-                { label: "Valor", w: "0.9fr", align: "right", render: (r) => <span className="mono">{r.amount_cents === null ? "—" : fmtCents(r.amount_cents)}</span> }
-              ]}
-              rows={shown} rowKey={(r) => String(r.line)} empty={errorsOnly ? "nenhuma linha com erro" : "nenhuma linha"}
-            />
-          </div>
+          <ImportRows importId={importId} />
         </>
       )}
     </section>
+  );
+}
+
+// As linhas conferidas, pela ordem da planilha, uma página de cada vez. "só com erro" filtra as já carregadas.
+function ImportRows({ importId }: { importId: string }) {
+  const [ errorsOnly, setErrorsOnly ] = useState(false);
+  const q = useInfiniteQuery({
+    queryKey: rowsKey(importId),
+    queryFn: ({ pageParam }) => listFpoImportRows(importId, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_before ?? undefined,
+    ...STATIC_QUERY
+  });
+  const all = (q.data?.pages ?? []).flatMap((p) => p.rows);
+  const shown = all.filter((r) => !errorsOnly || r.status === "error");
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ ...row, justifyContent: "space-between" }}>
+        <h4 style={title}>Linhas da planilha</h4>
+        <label style={checkLabel}>
+          <input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} />
+          só com erro
+        </label>
+      </div>
+      {q.isPending && <p className="mono" style={muted}>carregando…</p>}
+      {q.isError && <p role="alert" style={alert}>{regulationApacError(q.error)}</p>}
+      {q.data && (
+        <DataTable<FpoImportRow>
+          label="Linhas da planilha"
+          cols={[
+            { label: "Linha", w: "0.5fr", card: "title", render: (r) => <span className="mono">{`linha ${r.line}`}</span> },
+            { label: "Situação", w: "0.7fr", render: (r) => (r.status === "valid" ? <Tag tone="ok">válida</Tag> : r.status === "error" ? <Tag tone="down">com erro</Tag> : <Tag>{r.status}</Tag>) },
+            { label: "Erros", w: "2fr", render: (r) => <span>{r.error_codes.map(fpoRowErrorText).join("; ") || "—"}</span> },
+            { label: "CNES", w: "0.8fr", render: (r) => <span className="mono">{r.cnes ?? "—"}</span> },
+            { label: "Nível e código", w: "1.2fr", render: (r) => <span>{r.level ? levelLabel(r.level) : "—"} <span className="mono">{r.code ?? ""}</span></span> },
+            { label: "Financiamento", w: "0.8fr", render: (r) => (r.financing ? financingLabel(r.financing) : "—") },
+            { label: "Quantidade", w: "0.7fr", align: "right", render: (r) => <span className="mono">{r.quantity ?? "—"}</span> },
+            { label: "Valor", w: "0.9fr", align: "right", render: (r) => <span className="mono">{r.amount_cents == null ? "—" : fmtCents(r.amount_cents)}</span> }
+          ]}
+          rows={shown} rowKey={(r) => String(r.line)} empty={errorsOnly ? "nenhuma linha com erro" : "nenhuma linha"}
+        />
+      )}
+      {q.hasNextPage && (
+        <div style={row}>
+          <button type="button" style={buttonStyle} disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+            {q.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

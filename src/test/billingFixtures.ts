@@ -34,7 +34,7 @@ export function procedure(over: Partial<PerformedProcedure> = {}): PerformedProc
     professional: { user_id: "us1", name: "Dra. Helena Prado", cbo_code: "225125" }, performed_on: TODAY22,
     sigtap_code: URGENCY.code, label: URGENCY.name, sigtap_competence: "202610", quantity: 1, cid10: null, character: "urgent",
     source: "attendance", source_ref: { type: "attendance", id: "a1" }, instrument: "bpa_i", billable: true, blocking_reasons: [], status: "recorded",
-    cancel_reason: null, billing_competence: null, sigtap_fallback: false, ...over
+    cancel_reason: null, billing_competence: null, sigtap_fallback: false, authorization_number: null, regulation_authorization_id: null, ...over
   };
 }
 

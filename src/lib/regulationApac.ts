@@ -306,8 +306,8 @@ const FPO_PATH_FIELD: Record<string, FpoField> = {
   competence: "competence", care_provider_id: "provider", level: "level", code: "code", financing: "financing", faec_program: "faecProgram",
   quantity: "quantity", amount_cents: "amount", complement_cents_per_unit: "complement"
 };
-// Recusas por código (sem `path`) que também apontam um campo.
-const FPO_CODE_FIELD: Record<string, FpoField> = { invalid_faec_program: "faecProgram", faec_not_procedure: "financing" };
+// Recusas por código que também apontam um campo. Onda final do api: `faec_not_procedure` é 422 próprio com `path` `level`.
+const FPO_CODE_FIELD: Record<string, FpoField> = { invalid_faec_program: "faecProgram", faec_not_procedure: "level" };
 // Rótulo do campo na frase "confira o campo: <rótulo>" (o que o 26a ainda não nomeia).
 const FPO_PATH_LABEL: Record<string, string> = {
   competence: "competência", level: "nível", code: "código", financing: "financiamento", amount_cents: "valor",
@@ -332,7 +332,8 @@ export function fpoLineProblems(d: FpoDraft): { field: FpoField; text: string }[
   const code = d.code.replace(/[.\-/\s]/g, "");
   if (level && !new RegExp(`^\\d{${level.digits}}$`).test(code)) out.push({ field: "code", text: `o código do nível tem ${level.digits} dígitos` });
   if (d.financing === "faec") {
-    if (d.level !== "procedure") out.push({ field: "financing", text: FAEC_ONLY_PROCEDURE });
+    // No campo nível, como a recusa do api (`faec_not_procedure`, path `level`).
+    if (d.level !== "procedure") out.push({ field: "level", text: FAEC_ONLY_PROCEDURE });
     if (!d.faecProgram.trim()) out.push({ field: "faecProgram", text: "escolha o programa FAEC da lista" });
   }
   if (!/^\d+$/.test(d.quantity.trim())) out.push({ field: "quantity", text: "quantidade inteira maior ou igual a zero" });
@@ -373,6 +374,8 @@ export const fpoFileProblem = (file: File | null | undefined): string | null => 
 export const fpoHeaderProblem = (firstLine: string): string | null => csvHeaderProblem(firstLine, FPO_CSV);
 
 export const FPO_ROW_ERRORS: Record<string, string> = {
+  // Frase a aprovar pelo coordenador (onda final do dashboard).
+  invalid_competence: "competência deve ser AAAAMM (ano e mês de 01 a 12)",
   provider_not_found: "CNES sem prestador da cidade (a rede própria vale pelo CNES da unidade)",
   invalid_level: "nível deve ser procedimento, forma, subgrupo ou grupo",
   invalid_code: "código fora da SIGTAP da competência ou do tamanho do nível",

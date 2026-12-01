@@ -3671,8 +3671,8 @@ export interface PerformedProcedure {
   billing_competence: string | null; sigtap_fallback: boolean;
   // Divergência B7: apresentação em atraso (entrou na competência aberta seguinte). Ausente = false.
   late?: boolean;
-  // Módulo 26b (§7): número da autorização (APAC/AIH) e vínculo; ausentes sem o 26b.
-  authorization_number?: string | null; regulation_authorization_id?: string | null;
+  // Módulo 26b (§7; api Billing::Json): número da autorização (APAC/AIH) e vínculo, sempre presentes (nulos fora do pedido por laudo).
+  authorization_number: string | null; regulation_authorization_id: string | null;
 }
 export interface ProcedurePage { procedures: PerformedProcedure[]; next_before: string | null }
 
@@ -4630,7 +4630,8 @@ export interface RegulationEvent { status: RegulationStatus | string; at: string
 export interface RegulationPatient { id: string; display_name: string | null; has_cpf: boolean; cns_masked: string | null }
 export interface RegulationRequest {
   id: string; patient: RegulationPatient; type: RegulationType | string; target: { code: string; name: string };
-  cid10: string | null; ciap2: string | null; justification: string; suggested_color: RiskColor | string;
+  // Q62/Q72: na fila (e nos devolvidos de quem não lê o laudo) o pedido por laudo vem com os três nulos; o detalhe os traz.
+  cid10: string | null; ciap2: string | null; justification: string | null; suggested_color: RiskColor | string;
   // A cor CONFIRMADA pelo regulador: nula até ele confirmar. A que ordena a fila é a efetiva (`effectiveColor`).
   color: RiskColor | string | null;
   color_reason: string | null; status: RegulationStatus | string;
@@ -4640,17 +4641,19 @@ export interface RegulationRequest {
   authorization: {
     offer_id: string; provider: { id: string; name: string; kind: ProviderKind | string }; month: string;
     skip_reason: string | null; at: string; by: { name: string };
-    // Módulo 26b (plano do api, Tasks 8–9): todos opcionais; `id` ausente no api atual (a revisão usa o `ReviewItem.id`).
+    // Módulo 26b (CareRegulation::Json#apac_authorization): opcionais para o api sem o 26b. O api final não manda `id` (a revisão usa o
+    // `ReviewItem.id`) nem `budget_source` (a fonte orçamentária fica gravada, mas não volta no pedido).
     id?: string; number?: string | null; authorization_kind?: AuthorizationKind | (string & {}); stage?: AuthorizationStage | (string & {});
     valid_from_competence?: string | null; valid_until_competence?: string | null; financing?: Financing | (string & {}) | null;
     faec_program?: string | null; budget_source?: string | null; reserved_cents?: number | null;
-    fpo_line?: { id: string; level: string; code: string; amount_cents: number; balance_cents: number } | null;
+    fpo_line?: { id: string; level: string; code: string; amount_cents: number; complement_cents_per_unit?: number; balance_cents: number } | null;
     ceiling_overridden?: boolean; reservation_mismatch?: boolean;
   } | null;
   appointment_request_id: string | null; schedule: { at: string; place: string; notes: string | null; care_provider?: { id: string; name: string } | null } | null;
   outcome: "completed" | "missed" | string | null; misses: number; external: { system: ExternalSystem | string; number: string } | null;
   state_regulated: boolean; version: number; events?: RegulationEvent[];
-  // Módulo 26b (Q6, Q7, Q13): opcionais para o api sem o 26b.
+  // Módulo 26b (Q6, Q7, Q13): opcionais para o api sem o 26b. `laudo` AUSENTE (não nulo) na linha de quem não lê o laudo (Q25, Q64)
+  // e na fila; `procedures` e `oci` só nas formas com andamento (detalhe, decisões, consulta, devolvidos).
   authorization_kind?: AuthorizationKind | (string & {}); laudo?: RegulationLaudo | null; procedures?: RequestedProcedure[];
   oci?: { outcome: OciOutcome | (string & {}) | null; exit_reason: string | null; closed_at: string | null } | null;
 }
@@ -4869,16 +4872,18 @@ export type FpoLevel = "procedure" | "organization_form" | "subgroup" | "group";
 export type AihCharacter = "elective" | "urgent";
 export type AuthorizationMoment = "before" | "after";
 export type OciOutcome = "concluded" | "not_concluded";                // Q7
-// Q13: só no detalhe, no 201 e na lista da própria consulta; nunca na fila. Q6: sem CID principal (é o `cid10` do pedido).
+// Q13: só no detalhe, no 201 e na lista da própria consulta; nunca na fila. Q6: o `cid_principal` é o `cid10` do pedido.
+// O api final (CareRegulation::Json#laudo_json) não manda a assinatura do laudo: `signature` fica opcional, para quando mandar.
 export interface RegulationLaudo {
-  clinical_summary: string; cid_secondary: string | null; findings: string | null;
-  character: AihCharacter | (string & {}) | null; clinic: string | null; version: number; signature: SignatureBlock | null;
+  clinical_summary: string; cid_principal?: string | null; cid_secondary: string | null; findings: string | null;
+  character: AihCharacter | (string & {}) | null; clinic: string | null; version: number; signature?: SignatureBlock | null;
 }
 export interface RegulationLaudoInput {
   clinical_summary: string; cid_secondary?: string | null; findings?: string | null; character?: AihCharacter; clinic?: string;
 }
+// `name` nulo quando o código não está na SIGTAP de hoje (Targets.names_for).
 export interface RequestedProcedure {
-  id: string; sigtap_code: string; name: string; role: "principal" | "secondary" | (string & {}); quantity: number;
+  id: string; sigtap_code: string; name: string | null; role: "principal" | "secondary" | (string & {}); quantity: number;
   performed_at: string | null; performed_source: "performed_procedure" | "manual" | (string & {}) | null;
 }
 // Exatamente um principal, igual ao `target_code`, primeiro; `procedures[i]` indexa este array; até 30 (Q12).
@@ -4912,21 +4917,27 @@ export interface FpoLineInput {
 }
 export interface FpoLinePage { items: FpoLine[]; next_before: string | null }
 export type FpoImportStatus = "validated" | "applied" | "discarded";
+// Onda final do api (3): create/show/apply/discard sem as linhas (vêm de `listFpoImportRows`). O relatório do apply ganha as contagens e,
+// (2), as linhas recusadas na aplicação (o prestador deixou de ser de teto), que a listagem mostra com `provider_not_found`.
 export interface FpoImport {
   id: string; status: FpoImportStatus | (string & {}); version: number; created_at: string; applied_at: string | null;
   report: { rows_valid: number; rows_error: number; errors_by_code: Record<string, number>;
-    totals_by_provider: { care_provider_id: string; lines: number; amount_cents: number }[] };
+    totals_by_provider: { care_provider_id: string; lines: number; amount_cents: number }[];
+    lines_created?: number; lines_updated?: number; lines_unchanged?: number; lines_refused?: number; refused_lines?: number[] };
 }
 export interface FpoImportRow {
   line: number; status: "valid" | "error" | (string & {}); error_codes: string[];
-  cnes: string | null; level: string | null; code: string | null; financing: string | null; quantity: number | null; amount_cents: number | null;
+  competence?: string | null; cnes: string | null; care_provider_id?: string | null; level: string | null; code: string | null;
+  financing: string | null; faec_program?: string | null; quantity: number | null; amount_cents: number | null; complement_cents_per_unit?: number | null;
 }
-export interface FpoImportDetail extends FpoImport { rows: FpoImportRow[] }
-// Api Task 11: sem laudo nem CID. `days_open` nulo sem procedimento realizado (A12).
+export type FpoImportDetail = FpoImport;
+export interface FpoImportRowPage { rows: FpoImportRow[]; next_before: string | null }
+// Api Task 11: sem laudo nem CID. `days_open` nulo sem procedimento realizado (A12). `version` é a do pedido; as escritas usam a do pedido
+// lido no "Abrir" (mais nova que a da lista).
 export interface OciItem {
   id: string; request_ref: string; target_name: string; care_provider: { id: string; name: string } | null; authorization_number: string | null;
-  valid_until_competence: string | null; secondaries: { id: string; sigtap_code: string; name: string; performed_at: string | null }[];
-  days_open: number | null; oncology_alert: boolean; expired: boolean;
+  valid_until_competence: string | null; secondaries: { id: string; sigtap_code: string; name: string | null; performed_at: string | null }[];
+  days_open: number | null; oncology_alert: boolean; expired: boolean; version: number;
 }
 // Api Task 9: sem laudo. A revisão usa este `id` (A12).
 export interface ReviewItem {
@@ -4939,6 +4950,10 @@ export interface ApacExport {
   id: string; competence: string; health_unit: { id: string; name: string }; apacs: number; sha256: string;
   layout_version: string | null; version: number; generated_at: string; generated_by: { name: string | null } | null;
 }
+// Q46/Q47: a APAC deixada fora do arquivo, só com o id da autorização e o motivo (sem referência do pedido nem procedimento no api).
+export interface ApacExportSkipped { authorization_id: string; reason: string }
+// O POST devolve a remessa com o valor SIGTAP e as deixadas de fora; o 422 `nothing_to_export` traz `skipped` no corpo.
+export interface ApacExportCreated extends ApacExport { amount_cents?: number; skipped?: ApacExportSkipped[] }
 export interface OciQueueExport { id: string; competence: string; rows: number; sha256: string; version: number; generated_at: string }
 
 // Secundários compatíveis com o principal (Q28/Q24): mesma autenticação da busca de alvo. Q33: `q` (código ou nome) só quando não está
@@ -5043,6 +5058,11 @@ export async function uploadFpoImport(file: Blob): Promise<FpoImportDetail> {
 export function getFpoImport(id: string): Promise<FpoImportDetail> {
   return jsonFetch<FpoImportDetail>(regPath("admin", "fpo_imports", id));
 }
+// Onda final do api (3): as linhas conferidas pela ordem da planilha, por cursor opaco.
+export async function listFpoImportRows(id: string, before?: string | null): Promise<FpoImportRowPage> {
+  const b = await jsonFetch<Partial<FpoImportRowPage>>(withQuery(regPath("admin", "fpo_imports", id, "rows"), apacPage(before)));
+  return { rows: b.rows ?? [], next_before: b.next_before ?? null };
+}
 export function applyFpoImport(id: string, expectedVersion: number): Promise<FpoImportDetail> {
   return jsonFetch<FpoImportDetail>(regPath("admin", "fpo_imports", id, "apply"), regWrite("POST", { expected_version: expectedVersion }));
 }
@@ -5060,8 +5080,8 @@ export async function listApacExports(q: { healthUnitId?: string | null; compete
   if (q.competence) p.set("competence", q.competence);
   return (await jsonFetch<{ items?: ApacExport[] }>(withQuery(regPath("apac_exports"), p))).items ?? [];
 }
-export function createApacExport(healthUnitId: string, competence: string): Promise<ApacExport> {
-  return jsonFetch<ApacExport>(regPath("apac_exports"), regWrite("POST", { health_unit_id: healthUnitId, competence }));
+export function createApacExport(healthUnitId: string, competence: string): Promise<ApacExportCreated> {
+  return jsonFetch<ApacExportCreated>(regPath("apac_exports"), regWrite("POST", { health_unit_id: healthUnitId, competence }));
 }
 export function fetchApacExportFile(id: string): Promise<SignatureFile> {
   return binaryFetch(regPath("apac_exports", id, "file"), "application/octet-stream, */*");

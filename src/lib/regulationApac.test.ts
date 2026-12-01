@@ -191,7 +191,7 @@ describe("FPO", () => {
   const line = { competence: "202612", level: "procedure" as const, code: "0405050372", financing: "mac" as const, faecProgram: "", quantity: "10", amount: "1.000,00", complement: "" };
   it("FAEC só por procedimento; planilha com BOM e \\r passa, com vírgula recusa", () => {
     expect(fpoLineProblems({ competence: "202612", level: "group", code: "04", financing: "faec", faecProgram: "0001", quantity: "1", amount: "10,00" })
-      .map((p) => p.text)).toEqual([ "a linha FAEC é só por procedimento" ]);
+      .map((p) => [ p.field, p.text ])).toEqual([ [ "level", "a linha FAEC é só por procedimento" ] ]);
     expect(fpoHeaderProblem(`﻿${FPO_IMPORT_HEADER}\r`)).toBeNull(); expect(fpoHeaderProblem(FPO_IMPORT_HEADER.replace(/;/g, ","))).not.toBeNull();
   });
   it("fpoFieldOf: o path (ou o código) da recusa vira o campo da linha", () => {
@@ -201,7 +201,8 @@ describe("FPO", () => {
     ];
     for (const [ path, field ] of map) expect(fpoFieldOf(err(422, { error: "invalid_request", path })), path).toBe(field);
     expect(fpoFieldOf(err(422, { error: "invalid_faec_program" }))).toBe("faecProgram");
-    expect(fpoFieldOf(err(422, { error: "faec_not_procedure" }))).toBe("financing");
+    // Onda final do api: 422 faec_not_procedure com path level → o campo nível.
+    expect(fpoFieldOf(err(422, { error: "faec_not_procedure", path: "level" }))).toBe("level");
     expect(fpoFieldOf(err(422, { error: "invalid_request", path: "zzz" }))).toBeNull();
     expect(fpoFieldOf(err(422, { error: "invalid_request" }))).toBeNull();
     expect(fpoFieldOf(err(409, { error: "duplicate_fpo_line" }))).toBeNull();
@@ -254,6 +255,8 @@ describe("FPO", () => {
   it("códigos de linha da planilha, desconhecido cru", () => {
     expect(fpoRowErrorText("invalid_faec_program")).toBe("programa FAEC fora da lista da SIGTAP");
     expect(fpoRowErrorText("faec_not_procedure")).toBe("a linha FAEC é só por procedimento");
+    // Frase a aprovar pelo coordenador (onda final do dashboard).
+    expect(fpoRowErrorText("invalid_competence")).toBe("competência deve ser AAAAMM (ano e mês de 01 a 12)");
     expect(fpoRowErrorText("duplicate_line")).toMatch(/^linha repetida/);
     expect(fpoRowErrorText("provider_not_found")).toMatch(/^CNES sem prestador/);
     expect(fpoRowErrorText("zzz")).toBe("zzz");

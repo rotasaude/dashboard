@@ -5,7 +5,7 @@ import {
   getApacOptions, getApacSettings, getFpoImport, listNumberRanges,
   applyFpoImport, authorizeRegulationRequest, closeOci, createApacExport, createFpoLine, createRegulationRequest, getAuthorizationPreview,
   complementRegulationRequest, fetchRegulationLaudoPdf, listAwaitingReview, listApacExports, listCompatibleTargets, listFpoLines, listOci,
-  listOciQueueExports, markProcedurePerformed, reviewAuthorization, searchRegulationTargets, setNumberRangeActive, updateApacSettings,
+  listFpoImportRows, listOciQueueExports, markProcedurePerformed, reviewAuthorization, searchRegulationTargets, setNumberRangeActive, updateApacSettings,
   updateFpoLine, uploadFpoImport
 } from "./api";
 
@@ -98,7 +98,16 @@ describe("cliente da regulação por laudo (26b)", () => {
     await applyFpoImport("fi1", 1); expect([ urlOf(1).pathname, bodyOf(1) ]).toEqual([ "/regulation/admin/fpo_imports/fi1/apply", { expected_version: 1 } ]);
   });
 
-  it("remessa e fila nominal: listas vazias sem envelope", async () => {
+  it("linhas da importação (onda final do api): rota própria com cursor e limite; envelope ausente vira vazio", async () => {
+    fetchMock.mockImplementationOnce(() => ok({ rows: [ { line: 2 } ], next_before: "c2" })).mockImplementationOnce(() => ok({}));
+    expect(await listFpoImportRows("fi1")).toEqual({ rows: [ { line: 2 } ], next_before: "c2" });
+    expect([ urlOf(0).pathname, Object.fromEntries(urlOf(0).searchParams), initOf(0).method ?? "GET" ])
+      .toEqual([ "/regulation/admin/fpo_imports/fi1/rows", { limit: "50" }, "GET" ]);
+    expect(await listFpoImportRows("fi1", "c2")).toEqual({ rows: [], next_before: null });
+    expect(Object.fromEntries(urlOf(1).searchParams)).toEqual({ limit: "50", before: "c2" });
+  });
+
+    it("remessa e fila nominal: listas vazias sem envelope", async () => {
     fetchMock.mockImplementationOnce(() => ok({})).mockImplementationOnce(() => ok({}));
     expect(await listApacExports({ healthUnitId: "u1", competence: null })).toEqual([]);
     expect(urlOf(0).search).toBe("?health_unit_id=u1");

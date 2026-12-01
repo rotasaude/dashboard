@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), fetchCurrentSession: vi.fn(),
   listFpoLines: vi.fn(), createFpoLine: vi.fn(), updateFpoLine: vi.fn(), uploadFpoImport: vi.fn(), getFpoImport: vi.fn(), applyFpoImport: vi.fn(),
-  discardFpoImport: vi.fn(), fetchFpoImportTemplate: vi.fn(), listCareProviders: vi.fn(), getApacOptions: vi.fn() }));
+  discardFpoImport: vi.fn(), fetchFpoImportTemplate: vi.fn(), listCareProviders: vi.fn(), getApacOptions: vi.fn(), listFpoImportRows: vi.fn() }));
 vi.mock("./lab/saveFile", () => ({ saveFile: vi.fn() }));
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
@@ -14,7 +14,7 @@ import { REGULATION_NO_ROLE } from "../lib/regulation";
 import { RegulationFpo } from "./RegulationFpo";
 import { saveFile } from "./lab/saveFile";
 import { renderWithProviders } from "../test/campaignFixtures";
-import { TODAY26B, apacOptions, apacUser, fpoImport, fpoLine } from "../test/regulationApacFixtures";
+import { TODAY26B, apacOptions, apacUser, fpoImport, fpoImportRows, fpoLine } from "../test/regulationApacFixtures";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -36,7 +36,8 @@ const CSV = (name = "fpo.csv", head = FPO_IMPORT_HEADER) => new File([ `${head}\
 
 beforeEach(() => {
   for (const fn of [ api.listFpoLines, api.createFpoLine, api.updateFpoLine, api.uploadFpoImport, api.getFpoImport, api.applyFpoImport, api.discardFpoImport,
-    api.fetchFpoImportTemplate, api.listCareProviders, api.getApacOptions, saveFile ]) mocked(fn).mockReset();
+    api.fetchFpoImportTemplate, api.listCareProviders, api.getApacOptions, api.listFpoImportRows, saveFile ]) mocked(fn).mockReset();
+  mocked(api.listFpoImportRows).mockResolvedValue({ rows: fpoImportRows(), next_before: null });
   mocked(api.listFpoLines).mockResolvedValue({ items: LINES, next_before: null });
   mocked(api.listCareProviders).mockResolvedValue([ PROVIDER, OTHER ]);
   mocked(api.getApacOptions).mockResolvedValue(apacOptions());
@@ -110,6 +111,19 @@ describe("RegulationFpo: formulário", () => {
     fireEvent.click(within(form()).getByRole("button", { name: "Revisar linha" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(api.createFpoLine).toHaveBeenCalledWith(expect.objectContaining({ complement_cents_per_unit: 250, amount_cents: 10000 })));
+  });
+
+  it("422 faec_not_procedure (path level, onda final do api): a frase fica no campo Nível, não no financiamento", async () => {
+    mocked(api.createFpoLine).mockRejectedValueOnce(new ApiError(422, { error: "faec_not_procedure", path: "level" }, "422"));
+    await open();
+    type("Prestador", "pr1"); type("Código", "0405050372"); type("Quantidade", "10"); type("Valor", "100,00");
+    fireEvent.click(within(form()).getByRole("button", { name: "Revisar linha" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    const level = within(form()).getByLabelText("Nível").closest("div") as HTMLElement;
+    expect(await within(level).findByText("a linha FAEC é só por procedimento")).not.toBeNull();
+    const financing = within(form()).getByLabelText("Financiamento").closest("div") as HTMLElement;
+    expect(within(financing).queryByText("a linha FAEC é só por procedimento")).toBeNull();
+    expect((within(form()).getByLabelText("Código") as HTMLInputElement).value).toBe("0405050372");
   });
 
   it("FAEC sem programa ou por grupo: a frase e nenhuma chamada; com programa vai o código", async () => {
@@ -232,9 +246,11 @@ describe("RegulationFpo: importação conferida", () => {
   });
 
   it("linha FAEC por grupo no relatório: faec_not_procedure com a frase; só com erro filtra", async () => {
-    const detail = fpoImport({ rows: [ ...fpoImport().rows, { line: 5, status: "error", error_codes: [ "faec_not_procedure" ], cnes: "2384310", level: "group", code: "04", financing: "faec", quantity: 1, amount_cents: 100 } ] });
-    mocked(api.uploadFpoImport).mockResolvedValue(detail);
-    mocked(api.getFpoImport).mockResolvedValue(detail);
+    mocked(api.listFpoImportRows).mockResolvedValue({ rows: [ ...fpoImportRows(),
+      { line: 5, status: "error", error_codes: [ "faec_not_procedure" ], cnes: "2384310", level: "group", code: "04", financing: "faec", quantity: 1, amount_cents: 100 } ],
+    next_before: null });
+    mocked(api.uploadFpoImport).mockResolvedValue(fpoImport());
+    mocked(api.getFpoImport).mockResolvedValue(fpoImport());
     setup();
     await screen.findByRole("row", { name: /Facoemulsificação/ });
     const report = await send(CSV());
@@ -244,6 +260,51 @@ describe("RegulationFpo: importação conferida", () => {
     fireEvent.click(within(report).getByLabelText("só com erro"));
     expect(within(report).queryByRole("row", { name: /linha 2 / })).toBeNull();
     expect(within(report).getByRole("row", { name: /linha 5/ })).not.toBeNull();
+  });
+
+  it("onda final do api: a importação vem sem linhas; elas vêm paginadas, com 'Carregar mais' pelo cursor", async () => {
+    mocked(api.listFpoImportRows).mockResolvedValueOnce({ rows: fpoImportRows().slice(0, 2), next_before: "c2" })
+      .mockResolvedValueOnce({ rows: fpoImportRows().slice(2), next_before: null });
+    await sendable();
+    const report = await send(CSV());
+    expect(await within(report).findByRole("row", { name: /linha 2/ })).not.toBeNull();
+    expect(within(report).queryByRole("row", { name: /linha 4/ })).toBeNull();
+    expect(api.listFpoImportRows).toHaveBeenCalledWith("fi1", null);
+    fireEvent.click(within(report).getByRole("button", { name: "Carregar mais" }));
+    expect(await within(report).findByRole("row", { name: /linha 4/ })).not.toBeNull();
+    expect(api.listFpoImportRows).toHaveBeenLastCalledWith("fi1", "c2");
+    expect(within(report).getByRole("row", { name: /linha 2/ })).not.toBeNull();
+    expect(within(report).queryByRole("button", { name: "Carregar mais" })).toBeNull();
+  });
+
+  it("invalid_competence: a linha tem frase própria", async () => {
+    mocked(api.listFpoImportRows).mockResolvedValue({ rows: [
+      { line: 7, status: "error", error_codes: [ "invalid_competence" ], competence: "2026-12", cnes: "2384310", level: "procedure", code: "0405050372",
+        financing: "mac", quantity: 1, amount_cents: 100 } ], next_before: null });
+    await sendable();
+    const report = await send(CSV());
+    const row = await within(report).findByRole("row", { name: /linha 7/ });
+    expect(within(row).getByText("competência deve ser AAAAMM (ano e mês de 01 a 12)")).not.toBeNull();
+  });
+
+  it("aplicar com linhas recusadas na aplicação: o relatório diz quais, e as linhas são relidas", async () => {
+    let applied = false;
+    const report2 = { ...fpoImport().report, lines_created: 1, lines_updated: 0, lines_unchanged: 0, lines_refused: 1, refused_lines: [ 3 ] };
+    mocked(api.applyFpoImport).mockImplementation(() => { applied = true; return Promise.resolve(fpoImport({ status: "applied", version: 2, report: report2 })); });
+    mocked(api.getFpoImport).mockImplementation(() => Promise.resolve(applied ? fpoImport({ status: "applied", version: 2, report: report2 }) : fpoImport()));
+    mocked(api.uploadFpoImport).mockResolvedValue(fpoImport());
+    setup();
+    await screen.findByRole("row", { name: /Facoemulsificação/ });
+    const report = await send(CSV());
+    await within(report).findByRole("row", { name: /linha 3/ });
+    mocked(api.listFpoImportRows).mockResolvedValue({ rows: fpoImportRows().map((r) => (r.line === 3
+      ? { ...r, status: "error", error_codes: [ "provider_not_found" ] } : r)), next_before: null });
+    fireEvent.click(await within(report).findByRole("button", { name: "Aplicar 2 linhas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    expect(await within(report).findByText("1 linha ficou de fora na aplicação (o prestador deixou de valer para o teto): linha 3")).not.toBeNull();
+    const row = within(report).getByRole("row", { name: /linha 3/ });
+    expect(await within(row).findByText("CNES sem prestador da cidade (a rede própria vale pelo CNES da unidade)")).not.toBeNull();
+    expect(within(report).getByText("só leitura: esta importação já foi aplicada ou descartada")).not.toBeNull();
   });
 
   it("aplicar: step-up, um pedido, versão na chamada", async () => {
@@ -292,9 +353,13 @@ describe("RegulationFpo: importação conferida", () => {
     const report = await send(CSV());
     fireEvent.click(await within(report).findByRole("button", { name: "Descartar" }));
     expect(api.discardFpoImport).not.toHaveBeenCalled();
+    // O api não guarda o arquivo (só as linhas conferidas): a confirmação não promete apagá-lo.
+    expect(screen.queryByText(/O arquivo é apagado/)).toBeNull();
+    expect(screen.getByText("Descartar esta importação? Nenhuma linha da programação muda.")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(api.discardFpoImport).toHaveBeenCalledWith("fi1", 1));
     expect(await within(report).findByText("descartada")).not.toBeNull();
+    expect(within(report).getByText("só leitura: esta importação já foi aplicada ou descartada")).not.toBeNull();
     expect(within(report).queryByRole("button", { name: "Descartar" })).toBeNull();
     expect(within(report).queryByRole("button", { name: /Aplicar/ })).toBeNull();
   });
