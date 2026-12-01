@@ -152,7 +152,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     { id: "regulation-oci", label: "OCI em andamento", icon: "◔" },
     { id: "regulation-apac-review", label: "Revisão de APAC", icon: "✓" },
     { id: "regulation-apac-exports", label: "Remessa APAC", icon: "⇩" },
-    { id: "regulation-oci-queue", label: "Fila nominal da OCI", icon: "☰" },
+    // "Fila nominal da OCI" (regulation-oci-queue, ícone ☰) volta com a Task 14 do api (Q74).
     { id: "regulation-rnds", label: "Envio à RNDS", icon: "⇪" }
   ]},
   { label: "Farmácia", items: [
@@ -541,7 +541,7 @@ export function navGroupsFor(
       if (item.id === "regulation-returned") return regOn && isProfessional && hasFeature(user, "clinical_record");
       if (item.id === "regulation-offers") return regOn && (isAdmin || isCareRegulator);
       if (item.id === "regulation-settings") return regOn && isAdmin;
-      if (item.id === "regulation-apac-settings" || item.id === "regulation-oci-queue") return apacOn && isAdmin;
+      if (item.id === "regulation-apac-settings") return apacOn && isAdmin;
       if (item.id === "regulation-fpo") return apacOn && (isAdmin || isCareRegulator);
       if (item.id === "regulation-oci" || item.id === "regulation-apac-review") return apacOn && isCareRegulator;
       if (item.id === "regulation-apac-exports") return apacOn && (isAdmin || apacClerk);

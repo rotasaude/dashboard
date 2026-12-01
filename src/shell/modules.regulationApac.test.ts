@@ -14,9 +14,11 @@ describe("grupo Regulação: telas da regulação por laudo (módulo 26b)", () =
   it("com o interruptor e o modo after, o regulador vê FPO, OCI e a revisão", () => {
     expect(apacOnly(withMode(user([ "care_regulator" ]), "after"))).toEqual([ "regulation-fpo", "regulation-oci", "regulation-apac-review" ]);
   });
-  it("o admin vê numeração, FPO, remessa e fila nominal", () => {
+  it("o admin vê numeração, FPO e remessa; a fila nominal da OCI fica fora até a Task 14 do api (Q74)", () => {
     expect(apacOnly(withMode(user([ "municipal_admin" ]), "after"))).toEqual([
-      "regulation-apac-settings", "regulation-fpo", "regulation-apac-exports", "regulation-oci-queue" ]);
+      "regulation-apac-settings", "regulation-fpo", "regulation-apac-exports" ]);
+    expect(NAV_GROUPS.flatMap((g) => g.items).some((i) => i.id === "regulation-oci-queue")).toBe(false);
+    expect(CATALOG.screens["regulation-oci-queue"]).toBeUndefined();
   });
   it("o faturista vê só a remessa APAC no grupo", () => {
     expect(withMode(user([ "billing_clerk" ]), "after")).toEqual([ "regulation-apac-exports" ]);
@@ -48,16 +50,15 @@ describe("grupo Regulação: telas da regulação por laudo (módulo 26b)", () =
     expect(apacOnly(withMode(user([ "health_professional" ]), "after"))).toEqual([]);
     expect(apacOnly(withMode(user([], undefined, true), "after"))).toEqual([]);
   });
-  it("cada rótulo aparece uma vez em NAV_GROUPS e o CATALOG tem as seis descrições", () => {
+  it("cada rótulo aparece uma vez em NAV_GROUPS e o CATALOG tem as cinco descrições", () => {
     const items = NAV_GROUPS.flatMap((g) => g.items).filter((i) => APAC_IDS.includes(i.id));
     expect(items.map((i) => i.label).sort()).toEqual([
-      "Fila nominal da OCI", "Numeração e momento da autorização", "OCI em andamento", "Programação e teto (FPO)", "Remessa APAC", "Revisão de APAC" ]);
-    expect(items.map((i) => i.icon).sort()).toEqual([ "$", "☰", "⇩", "№", "✓", "◔" ].sort());
+      "Numeração e momento da autorização", "OCI em andamento", "Programação e teto (FPO)", "Remessa APAC", "Revisão de APAC" ]);
+    expect(items.map((i) => i.icon).sort()).toEqual([ "$", "⇩", "№", "✓", "◔" ].sort());
     expect(CATALOG.screens["regulation-apac-settings"].description).toBe("Faixas recebidas da SES e quando o número sai");
     expect(CATALOG.screens["regulation-fpo"].description).toBe("Teto em dinheiro por prestador e competência, com a planilha");
     expect(CATALOG.screens["regulation-oci"].description).toBe("Secundários, encerramento e prazo da oncologia");
     expect(CATALOG.screens["regulation-apac-review"].description).toBe("Autorizar a APAC depois do atendimento comprovado");
     expect(CATALOG.screens["regulation-apac-exports"].description).toBe("Arquivo da APAC da rede própria por competência");
-    expect(CATALOG.screens["regulation-oci-queue"].description).toBe("Lista mensal da OCI para o Ministério");
   });
 });

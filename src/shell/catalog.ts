@@ -148,7 +148,7 @@ export const CATALOG: Catalog = {
     "regulation-oci": { icon: IconStethoscope, description: "Secundários, encerramento e prazo da oncologia" },
     "regulation-apac-review": { icon: IconClipboardCheck, description: "Autorizar a APAC depois do atendimento comprovado" },
     "regulation-apac-exports": { icon: IconFileExport, description: "Arquivo da APAC da rede própria por competência" },
-    "regulation-oci-queue": { icon: IconListDetails, description: "Lista mensal da OCI para o Ministério" },
+    // "regulation-oci-queue" (IconListDetails, "Lista mensal da OCI para o Ministério") volta com a Task 14 do api (Q74).
     "pharmacy-dispensing": { icon: IconPrescription, description: "Receita pelo código ou pelo paciente, lote e retirada" },
     "pharmacy-external": { icon: IconFilePlus, description: "Receita de fora da rede, com profissional e conselho" },
     "pharmacy-transfers": { icon: IconTransfer, description: "Envio do almoxarifado e recebimento conferido na unidade" },
