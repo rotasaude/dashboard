@@ -450,6 +450,12 @@ export function regulationApacError(err: unknown): string {
   }
   // As duas recusas da linha FAEC dizem a frase da linha da planilha (uma fonte só: `FPO_ROW_ERRORS`).
   if (code && has(FPO_CODE_FIELD, code)) return fpoRowErrorText(code);
+  // Onda final do api (complemento): `procedures` = um realizado saiu da lista; `procedures[i]` = o papel de um realizado mudou.
+  // Frases a aprovar pelo coordenador.
+  if (code === "procedure_already_performed") {
+    return path === "procedures" ? "um procedimento já realizado não sai do pedido: acrescente-o de novo à lista"
+      : "este procedimento já foi realizado: o papel dele no pedido não muda";
+  }
   return regulationApacErrorText(code) ?? regulationError(err);
 }
 

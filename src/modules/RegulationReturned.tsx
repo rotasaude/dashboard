@@ -5,9 +5,10 @@
 // estava no pedido conta (G12). `stale_version` (ou `invalid_transition`) mantém o texto digitado e oferece "Recarregar": ele relê
 // a lista e troca o pedido aberto pelo de mesmo id com a versão nova, com o formulário montado (o rascunho sobrevive); se o
 // pedido sumiu ou deixou de ser `returned`, o formulário fecha.
-// Módulo 26b (Q13, Q25): o complemento de um pedido por laudo abre o mesmo formulário com o laudo e os procedimentos lidos e os envia
-// junto; o CID-10 principal fica só leitura (Q6). O api só traz o `laudo` na linha do próprio solicitante: sem ele (outro
-// profissional da unidade), o formulário não mostra nem envia o laudo. O laudo nunca aparece na lista.
+// Módulo 26b (Q13, Q25, Q64, Q67): o complemento de um pedido por laudo abre o mesmo formulário com o laudo e os procedimentos lidos e os
+// envia junto; o CID-10 principal fica só leitura (Q6). O api só traz o `laudo` na linha de quem lê o laudo (quem pediu ou o regulador):
+// sem ele (outro profissional da unidade), o api responde 404 ao complemento, e a linha não oferece "Complementar". Laudo já assinado
+// (Q35): o formulário esconde o laudo e os procedimentos. O laudo nunca aparece na lista.
 import { useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -158,7 +159,7 @@ function ReturnedList({ unit, cid10Allowed, optionsError, apac }: {
         </div>
         <RequestForm key={editing.id} cbo={unit.cbo} cid10Allowed={cid10Allowed ?? false} mode="complement" submitLabel="Enviar complemento"
           initial={draftFromRequest(editing)} clearMessageKey={cleared} onSubmit={(body) => send(editing, body)} onCancel={close}
-          apac={apac} initialApac={apacDraftFrom(editing)} foreignLaudo={isLaudoKind(kindOf(editing)) && !editing.laudo} />
+          apac={apac} initialApac={apacDraftFrom(editing)} laudoSigned={editing.laudo?.signature?.mode === "digital"} />
         {stale && (
           <div style={row}>
             <button type="button" style={buttonStyle} onClick={() => void reload(editing.id)}>Recarregar</button>
@@ -189,10 +190,12 @@ function ReturnedList({ unit, cid10Allowed, optionsError, apac }: {
               <span style={muted}>{`Pedido em ${fmtDateTime(r.requested_at)}`}</span>
               <span style={muted}>Motivo da devolução</span>
               <span>{returnReason(r) ?? "—"}</span>
-              <div style={row}>
-                <button type="button" style={secondaryButtonStyle} disabled={cid10Allowed === null}
-                  onClick={() => { setNotice(null); setStale(false); setEditing(r); }}>Complementar</button>
-              </div>
+              {!(isLaudoKind(kindOf(r)) && !r.laudo) && (
+                <div style={row}>
+                  <button type="button" style={secondaryButtonStyle} disabled={cid10Allowed === null}
+                    onClick={() => { setNotice(null); setStale(false); setEditing(r); }}>Complementar</button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

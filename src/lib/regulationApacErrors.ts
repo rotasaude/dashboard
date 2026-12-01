@@ -25,7 +25,9 @@ export const REGULATION_APAC_ERRORS: Record<string, string> = {
   feature_disabled: REGULATION_APAC_DISABLED,
   // Planilha da FPO (as do 27b com "programação" no lugar de "saldo").
   invalid_file: "arquivo inválido: baixe o modelo e confira o cabeçalho e as colunas",
-  file_too_large: "o arquivo passa de 5 MB: divida a planilha por competência"
+  file_too_large: "o arquivo passa de 5 MB: divida a planilha por competência",
+  // Q35: o complemento não muda o laudo com a assinatura concluída.
+  laudo_signed: "o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido"
 };
 
 export function regulationApacErrorText(code: string | null | undefined): string | null {

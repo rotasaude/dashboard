@@ -316,7 +316,17 @@ describe("recusas", () => {
     expect(regulationApacError(err(413, { error: "file_too_large" }))).toBe("o arquivo passa de 5 MB: divida a planilha por competência");
     expect(regulationApacError("x")).toBe(regulationError("x"));
   });
-  it("encerramento da OCI: os dois códigos oci_* têm frase própria", () => {
+  it("Q35: laudo_signed com a frase aprovada", () => {
+    expect(regulationApacError(err(422, { error: "laudo_signed", path: "laudo" })))
+      .toBe("o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido");
+  });
+  it("procedure_already_performed (onda final do api): uma frase para o retirado e outra para o papel trocado", () => {
+    expect(regulationApacError(err(422, { error: "procedure_already_performed", path: "procedures" })))
+      .toBe("um procedimento já realizado não sai do pedido: acrescente-o de novo à lista");
+    expect(regulationApacError(err(422, { error: "procedure_already_performed", path: "procedures[2]" })))
+      .toBe("este procedimento já foi realizado: o papel dele no pedido não muda");
+  });
+    it("encerramento da OCI: os dois códigos oci_* têm frase própria", () => {
     expect(ociCloseError(err(422, { error: "oci_needs_two_secondaries" }))).toBe("para concluir a OCI, pelo menos 2 secundários precisam estar realizados");
     expect(ociCloseError(err(422, { error: "oci_needs_consultation" }))).toBe("para concluir a OCI, a consulta ou teleconsulta precisa estar realizada");
     expect(ociCloseError(err(409, { error: "ceiling_exhausted" }))).toBe(regulationApacError(err(409, { error: "ceiling_exhausted" })));

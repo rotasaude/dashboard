@@ -6,6 +6,8 @@
 // procedimentos fica num estado próprio (`ApacDraft`, B4), ao lado do `RequestDraft` do 26a, que não muda; o CID-10 vira o
 // "CID-10 principal", obrigatório (Q6). Q34: só quem registra CID na consulta (`cid10Allowed`, o `cid10_allowed_for_cbo` do api) vê os
 // instrumentos por laudo; o complemento segue o instrumento do pedido. Sem `apac`, ou na especialidade, o formulário é o do 26a.
+// Q35: no complemento de um laudo já assinado (lido assim, ou recusado com `422 laudo_signed`) os campos do laudo e dos procedimentos
+// saem, com a frase, e o envio leva só o que o 26a complementa (justificativa, CIAP-2, cor).
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorCode, getApacOptions, type AuthorizationKind, type RegulationRequestInput, type RegulationType, type RiskColor } from "../../lib/api";
@@ -17,6 +19,7 @@ import {
   APAC_OPTIONS_KEY, EMPTY_APAC_DRAFT, INSTRUMENTS, STATIC_QUERY, isLaudoKind, kindLongLabel, laudoBody, laudoFieldOf, laudoProblems,
   procedureIndexOf, proceduresBody, proceduresProblems, quantityOf, regulationApacError, type ApacDraft, type LaudoField
 } from "../../lib/regulationApac";
+import { REGULATION_APAC_ERRORS } from "../../lib/regulationApacErrors";
 import { buttonStyle, disabledButtonStyle, inputStyle, secondaryButtonStyle } from "../../components/formStyles";
 import { alert, checkLabel, fieldLabel, fieldset, form, legend, muted, row } from "../exams/styles";
 import { TargetSearch } from "./TargetSearch";
@@ -29,7 +32,7 @@ const snapshot = (d: RequestDraft, a: ApacDraft) =>
 // Por laudo, o diagnóstico do pedido é o CID-10 principal, conferido por `laudoProblems`: o `requestProblem` do 26a confere o resto
 // (alvo, formato do CIAP-2, justificativa, cor) com um CID válido no lugar, e o `requestBody` manda o CID digitado em todo CBO.
 const CID_CHECKED_BY_LAUDO = "A00";
-// Recusas do api que valem para o pedido inteiro da OCI: acima dos secundários.
+// Recusas do api que valem para a lista inteira: acima dos secundários (o `procedure_already_performed` sem índice também).
 const OCI_WHOLE = [ "oci_needs_two_secondaries", "oci_needs_consultation", "oci_principal_not_group_09" ];
 type LaudoProblems = Partial<Record<LaudoField | "cid10", string>>;
 type RowProblem = { index: number; text: string };
@@ -40,15 +43,15 @@ function firstInDocument(els: (HTMLElement | null | undefined)[]): HTMLElement |
 }
 
 export function RequestForm({
-  cbo, cid10Allowed, initial, submitLabel, mode, delayMs, clearMessageKey, onSubmit, onCancel, onDirty, apac = false, initialApac, foreignLaudo = false
+  cbo, cid10Allowed, initial, submitLabel, mode, delayMs, clearMessageKey, onSubmit, onCancel, onDirty, apac = false, initialApac, laudoSigned = false
 }: {
   cbo: string | null; cid10Allowed: boolean; initial?: RequestDraft; submitLabel: string; mode: "create" | "complement"; delayMs?: number;
   // Muda → apaga a frase de recusa que está na tela, mantendo o que foi digitado (ex.: depois de recarregar a versão).
   clearMessageKey?: number;
   onSubmit(body: RegulationRequestInput): Promise<void>; onCancel(): void; onDirty?(dirty: boolean): void;
   // 26b: o interruptor `care_regulation_apac` (`canUseRegulationApac`), o laudo e os procedimentos lidos (editar, complementar) e,
-  // no complemento (Q25), `foreignLaudo` quando o laudo é de outro profissional: a linha veio sem ele, e o complemento não o envia.
-  apac?: boolean; initialApac?: ApacDraft; foreignLaudo?: boolean;
+  // no complemento (Q35), `laudoSigned` quando o laudo lido já tem a assinatura concluída.
+  apac?: boolean; initialApac?: ApacDraft; laudoSigned?: boolean;
 }) {
   const types = allowedTypes(cbo);
   const start = useRef<RequestDraft>(initial ?? EMPTY_DRAFT(types[0] ?? "specialty")).current;
@@ -59,6 +62,8 @@ export function RequestForm({
   const [ laudoErrors, setLaudoErrors ] = useState<LaudoProblems>({});
   const [ rowErrors, setRowErrors ] = useState<RowProblem[]>([]);
   const [ busy, setBusy ] = useState(false);
+  // Q35: "read" = o laudo lido já veio assinado; "refused" = o api recusou com `laudo_signed`.
+  const [ signed, setSigned ] = useState<"read" | "refused" | null>(laudoSigned ? "read" : null);
   const refs = useRef<Partial<Record<RequestField, HTMLElement | null>>>({});
   const laudoRefs = useRef<Partial<Record<LaudoField, HTMLElement | null>>>({});
   const rowRefs = useRef<Record<number, HTMLElement | null>>({});
@@ -71,7 +76,7 @@ export function RequestForm({
   const apacProcedure = apac && draft.type === "procedure" && (complement || cid10Allowed);
   const kind: AuthorizationKind = apacProcedure ? apacDraft.kind : "bpa";
   const byLaudo = isLaudoKind(kind);
-  const withLaudo = byLaudo && !foreignLaudo;
+  const withLaudo = byLaudo && signed === null;
   // Q6: o complemento não troca o CID do laudo já assinado.
   const cidReadOnly = byLaudo && complement;
   const options = useQuery({ queryKey: [ APAC_OPTIONS_KEY ], queryFn: getApacOptions, enabled: withLaudo && kind === "aih", ...STATIC_QUERY });
@@ -159,7 +164,9 @@ export function RequestForm({
     const code = errorCode(err);
     const index = procedureIndexOf(err);
     const where = laudoFieldOf(err);
-    if (withLaudo && code !== undefined && OCI_WHOLE.includes(code)) setRowErrors([ { index: 0, text } ]);
+    if (complement && byLaudo && code === "laudo_signed") { setSigned("refused"); setLaudoErrors({}); setRowErrors([]); setMessage(null); return; }
+    const whole = code !== undefined && (OCI_WHOLE.includes(code) || (code === "procedure_already_performed" && index === null));
+    if (withLaudo && whole) setRowErrors([ { index: 0, text } ]);
     else if (withLaudo && index !== null) setRowErrors([ { index, text } ]);
     else if (withLaudo && where !== null && !(where === "cid10" && cidReadOnly)) setLaudoErrors({ [where]: text });
     else setMessage(text);
@@ -229,7 +236,9 @@ export function RequestForm({
         <LaudoFields kind={kind} draft={apacDraft.laudo} options={options.data} optionsError={options.isError ? regulationApacError(options.error) : null}
           problems={laudoErrors} onChange={(l) => setApac("laudo", l)} fieldRef={laudoField} />
       )}
-      {byLaudo && foreignLaudo && <p style={muted}>o laudo deste pedido é de outro profissional: o complemento mantém o laudo como está</p>}
+      {byLaudo && signed !== null && (signed === "refused"
+        ? <p role="alert" style={alert}>{REGULATION_APAC_ERRORS.laudo_signed}</p>
+        : <p style={muted}>{REGULATION_APAC_ERRORS.laudo_signed}</p>)}
       {withLaudo && draft.target && (
         <ProceduresField kind={kind} principal={draft.target} principalQty={apacDraft.principalQty} lines={apacDraft.procedures} problems={rowErrors}
           delayMs={delayMs} onChange={(l) => setApac("procedures", l)} onPrincipalQty={(q) => setApac("principalQty", q)} fieldRef={rowField} />

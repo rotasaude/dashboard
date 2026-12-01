@@ -11,6 +11,7 @@ import { STALE_TEXT } from "../lib/regulation";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { regRequest, regUser } from "../test/regulationFixtures";
 import { apacRequest, apacUser, laudo, ociRequest, procedures } from "../test/regulationApacFixtures";
+const SIGNED_TEXT = "o laudo já foi assinado e não muda: para outro laudo, cancele e refaça o pedido";
 
 afterEach(cleanup);
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -276,18 +277,66 @@ describe("RegulationReturned", () => {
       })));
     });
 
-    it("colega da mesma unidade (Q25): a linha vem sem o laudo; o formulário não o mostra nem o envia", async () => {
-      mocked(api.listReturnedRequests).mockResolvedValue(page([ { ...OCI_RETURNED, laudo: undefined } ]));
+    it("Q67: a linha de quem não lê o laudo vem sem ele (e com CID, CIAP-2 e justificativa nulos): sem 'Complementar', sem 'null'", async () => {
+      const colleague = { ...OCI_RETURNED, id: "rr7", cid10: null, ciap2: null, justification: null };
+      delete (colleague as { laudo?: unknown }).laudo;
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ colleague, RETURNED ]));
       renderWithProviders(<RegulationReturned />);
-      await screen.findByRole("listitem", { name: OCI_ROW });
-      expect(screen.queryByText(laudo().clinical_summary)).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Complementar" }));
-      expect(screen.getByText("o laudo deste pedido é de outro profissional: o complemento mantém o laudo como está")).not.toBeNull();
+      const row = await screen.findByRole("listitem", { name: OCI_ROW });
+      expect(within(row).getByText("Falta o resultado do teste ergométrico")).not.toBeNull();
+      expect(within(row).queryByRole("button", { name: "Complementar" })).toBeNull();
+      expect(row.textContent?.includes("null")).toBe(false);
+      // O BPA da mesma página segue com o botão do 26a.
+      expect(within(screen.getByRole("listitem", { name: "Cardiologia de Joana Lima" })).getByRole("button", { name: "Complementar" }))
+        .not.toBeNull();
+    });
+
+    it("Q35: 422 laudo_signed mostra a frase, esconde o laudo e os procedimentos; o reenvio manda só a justificativa e a cor", async () => {
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ OCI_RETURNED ]));
+      mocked(api.complementRegulationRequest).mockRejectedValueOnce(new ApiError(422, { error: "laudo_signed", path: "laudo" }, "422"))
+        .mockResolvedValue(ociRequest({ status: "pending", version: 5 }));
+      renderWithProviders(<RegulationReturned />);
+      fireEvent.click(await screen.findByRole("button", { name: "Complementar" }));
+      fireEvent.change(screen.getByLabelText("Resumo clínico (laudo)"), { target: { value: `${laudo().clinical_summary} Mais um dado.` } });
+      fireEvent.change(screen.getByLabelText("Justificativa"), { target: { value: "Resultado do teste ergométrico anexado ao prontuário." } });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      expect(await screen.findByText(SIGNED_TEXT)).not.toBeNull();
       expect(screen.queryByLabelText("Resumo clínico (laudo)")).toBeNull();
       expect(screen.queryByText("Secundários previstos")).toBeNull();
+      expect((screen.getByLabelText("Justificativa") as HTMLTextAreaElement).value).toBe("Resultado do teste ergométrico anexado ao prontuário.");
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenLastCalledWith("rr1",
+        { justification: "Resultado do teste ergométrico anexado ao prontuário.", suggested_color: "yellow", version: 4 }));
+      expect(await screen.findByText("Pedido complementado: voltou para a fila da regulação, com a data do pedido original.")).not.toBeNull();
+    });
+
+    it("Q35: laudo que já vem assinado abre sem os campos do laudo, com a frase", async () => {
+      const signed = ociRequest({ status: "returned", version: 4, events: RETURNED.events,
+        laudo: laudo({ signature: { mode: "digital", signature_id: "sg1", signed_at: "2026-11-20T10:00:00-03:00", verification: "valid" } }) });
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ signed ]));
+      renderWithProviders(<RegulationReturned />);
+      fireEvent.click(await screen.findByRole("button", { name: "Complementar" }));
+      expect(screen.getByText(SIGNED_TEXT)).not.toBeNull();
+      expect(screen.queryByLabelText("Resumo clínico (laudo)")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
       await waitFor(() => expect(mocked(api.complementRegulationRequest)).toHaveBeenCalledWith("rr1",
         { justification: OCI_RETURNED.justification, suggested_color: "yellow", version: 4 }));
+    });
+
+    it("procedure_already_performed: 'procedures' acima dos secundários; 'procedures[2]' na linha do secundário 2; o digitado fica", async () => {
+      mocked(api.listReturnedRequests).mockResolvedValue(page([ OCI_RETURNED ]));
+      mocked(api.complementRegulationRequest)
+        .mockRejectedValueOnce(new ApiError(422, { error: "procedure_already_performed", path: "procedures" }, "422"))
+        .mockRejectedValueOnce(new ApiError(422, { error: "procedure_already_performed", path: "procedures[2]" }, "422"));
+      renderWithProviders(<RegulationReturned />);
+      fireEvent.click(await screen.findByRole("button", { name: "Complementar" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      const removed = await screen.findByText("um procedimento já realizado não sai do pedido: acrescente-o de novo à lista");
+      for (const item of screen.getAllByRole("listitem", { name: /^secundário/ })) expect(item.contains(removed)).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Enviar complemento" }));
+      const second = screen.getByRole("listitem", { name: "secundário 2" });
+      expect(await within(second).findByText("este procedimento já foi realizado: o papel dele no pedido não muda")).not.toBeNull();
+      expect(screen.getByLabelText("Resumo clínico (laudo)")).not.toBeNull();
     });
   });
 });

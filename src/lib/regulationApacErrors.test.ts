@@ -6,7 +6,7 @@ const CODES = [
   "invalid_target", "incompatible_secondary", "oci_needs_two_secondaries", "oci_needs_consultation", "oci_principal_not_group_09",
   "authorizer_not_allowed", "number_range_exhausted", "number_range_overlap", "ceiling_exhausted", "duplicate_fpo_line",
   "apac_settings_changed", "fpo_line_changed", "fpo_import_changed", "expected_version_required", "nothing_to_export",
-  "settings_missing", "not_own_provider", "feature_disabled", "invalid_file", "file_too_large"
+  "settings_missing", "not_own_provider", "feature_disabled", "invalid_file", "file_too_large", "laudo_signed"
 ];
 
 describe("frases do 26b", () => {
