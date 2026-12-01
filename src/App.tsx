@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScopeContext, PERIOD_OPTIONS, useScope, type PeriodKey } from "./lib/scope";
 import { useAuth } from "./lib/auth";
-import { NAV_GROUPS, labelFor, isExamProvider, navGroupsFor, withExamPendingCount, withLabCriticalCount, withPendingCount, withQcBlockCount, withRegulationCount, withApacReviewMode, withSurveillanceCount, type ModuleId, type NavGroupDef } from "./shell/modules";
+import { NAV_GROUPS, labelFor, isExamProvider, navGroupsFor, withExamPendingCount, withLabCriticalCount, withPendingCount, withQcBlockCount, withRegulationCount, withSurveillanceCount, type ModuleId, type NavGroupDef } from "./shell/modules";
 import { useAlerts } from "./hooks/useAlerts";
 import { usePendingSignatures } from "./hooks/usePendingSignatures";
 import { canSign } from "./lib/signature";
@@ -12,8 +12,6 @@ import { useQcBlockCount } from "./hooks/useQcBlockCount";
 import { useSurveillanceCount } from "./hooks/useSurveillanceCount";
 import { canUseSurveillance, surveillanceRoles } from "./lib/surveillance";
 import { useRegulationCount } from "./hooks/useRegulationCount";
-import { useApacMoment } from "./hooks/useApacMoment";
-import { canUseRegulationApac } from "./lib/regulationApac";
 import { canUseRegulation, regulationRoles } from "./lib/regulation";
 import { canUseQc } from "./lib/qc";
 import { canUseLab, labRoles } from "./lib/lab";
@@ -270,10 +268,10 @@ function ShellInner({ initialModule }: { initialModule?: ModuleId }) {
   const regQuery = useRegulationCount(canUseRegulation(auth.user) && regulationRoles(auth.user).regulator, auth.user?.id ?? null);
   const regOverdue = regQuery.data?.overdue ?? 0;
   // Módulo 26b: a "Revisão de APAC" depende do momento da autorização; só o regulador com o interruptor o lê.
-  const apacMoment = useApacMoment(canUseRegulationApac(auth.user) && regulationRoles(auth.user).regulator, auth.user?.id ?? null);
   const groups = useMemo(
-    () => shellGroups(withApacReviewMode(navGroupsFor(auth.user), apacMoment), pending.data?.length ?? 0, examCount, labCritical, qcBlocks, survImmediate, regOverdue),
-    [ auth.user, apacMoment, pending.data?.length, examCount, labCritical, qcBlocks, survImmediate, regOverdue ]
+    // Q75: a "Revisão de APAC" fica no menu em qualquer momento da autorização (uma autorização que ficou à espera tem caminho).
+    () => shellGroups(navGroupsFor(auth.user), pending.data?.length ?? 0, examCount, labCritical, qcBlocks, survImmediate, regOverdue),
+    [ auth.user, pending.data?.length, examCount, labCritical, qcBlocks, survImmediate, regOverdue ]
   );
 
   const isAllowed = useCallback((r: Route<ModuleId>) => {
@@ -471,7 +469,7 @@ export function renderModule(active: ModuleId, setActive: (id: ModuleId) => void
     case "regulation-apac-settings": return <RegulationApacSettings onGoToSecurity={() => setActive("security")} />;
     case "regulation-fpo": return <RegulationFpo onGoToSecurity={() => setActive("security")} />;
     case "regulation-oci": return <RegulationOci onGoToSecurity={() => setActive("security")} />;
-    case "regulation-apac-review": return <RegulationApacReview onGoToSecurity={() => setActive("security")} />;
+    case "regulation-apac-review": return <RegulationApacReview onGoTo={(t) => { reg.open(t); setActive(t.screen); }} onGoToSecurity={() => setActive("security")} />;
     case "regulation-apac-exports": return <RegulationApacExports onGoToSecurity={() => setActive("security")} />;
     case "regulation-oci-queue": return <RegulationOciQueue onGoToSecurity={() => setActive("security")} />;
     case "regulation-rnds": return <RegulationRnds onGoTo={(t) => { reg.open(t); setActive(t.screen); }} onGoToSecurity={() => setActive("security")} />;

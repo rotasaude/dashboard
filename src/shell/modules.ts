@@ -682,11 +682,3 @@ export function withRegulationCount(groups: NavGroupDef[], overdue: number): Nav
   }));
 }
 
-// Módulo 26b (A8): a revisão de APAC só existe quando a cidade autoriza depois do atendimento. O momento vem de leitura
-// (useApacMoment). Enquanto a leitura pende ("loading") o item fica, para a rota direta sobreviver ao recarregamento; some
-// no modo `before` ou com a leitura recusada (null).
-export function withApacReviewMode(groups: NavGroupDef[], moment: string | null): NavGroupDef[] {
-  if (moment === "after" || moment === "loading") return groups;
-  if (!groups.some((g) => g.items.some((i) => i.id === "regulation-apac-review"))) return groups;
-  return groups.map((group) => ({ ...group, items: group.items.filter((i) => i.id !== "regulation-apac-review") }));
-}

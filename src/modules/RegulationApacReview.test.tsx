@@ -37,11 +37,25 @@ beforeEach(() => {
 });
 
 describe("RegulationApacReview", () => {
-  it("modo antes: nada a revisar e nenhuma leitura da lista", async () => {
+  it("Q75, modo antes: a lista é lida mesmo assim (uma autorização que ficou à espera tem caminho); vazia, a frase do modo antes", async () => {
     mocked(api.getApacSettings).mockResolvedValue(apacSettings({ authorization_moment: "before" }));
     setup();
+    expect(await screen.findByText("a1b2c3d4")).not.toBeNull();
+    expect(api.listAwaitingReview).toHaveBeenCalled();
+    cleanup();
+    mocked(api.listAwaitingReview).mockResolvedValue({ items: [], next_before: null });
+    setup();
     expect(await screen.findByText("a cidade autoriza antes do atendimento: não há revisão")).not.toBeNull();
-    expect(api.listAwaitingReview).not.toHaveBeenCalled();
+  });
+
+  it("item 11: a referência abre o detalhe do pedido na fila (o mesmo caminho do envio à RNDS); sem o nome na linha", async () => {
+    const onGoTo = vi.fn();
+    mocked(api.fetchCurrentSession).mockResolvedValue(apacUser([ "care_regulator" ]));
+    renderWithProviders(<RegulationApacReview today={TODAY26B} onGoTo={onGoTo} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pedido a1b2c3d4" }));
+    expect(onGoTo).toHaveBeenCalledWith({ screen: "regulation-queue", requestId: "rr1" });
+    expect(api.getRegulationRequest).not.toHaveBeenCalled();
+    expect(document.body.textContent?.includes("Joana")).toBe(false);
   });
 
   it("sem papel de regulador: a frase do papel, sem leitura", async () => {

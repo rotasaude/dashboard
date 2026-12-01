@@ -1,7 +1,7 @@
 // Momento da autorização (módulo 26b, Task 6): antes (o número sai na liberação) ou depois (sai na Revisão de APAC).
 // A versão lida segue no pedido; o `409 apac_settings_changed` relê UMA vez e mantém a escolha para o próximo envio. Salvo: "Momento salvo.",
 // que sai na próxima escolha.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getApacSettings, updateApacSettings } from "../../../lib/api";
 import type { ApacSettings, AuthorizationMoment } from "../../../lib/api";
@@ -25,6 +25,7 @@ export function MomentPanel({ onGoToSecurity }: { onGoToSecurity?(): void }) {
   const [ choice, setChoice ] = useState<AuthorizationMoment | null>(null);
   const [ confirming, setConfirming ] = useState(false);
   const [ notice, setNotice ] = useState<string | null>(null);
+  const ids = useId();
   const saved = settings.data?.authorization_moment;
   const current = choice ?? saved;
 
@@ -50,10 +51,11 @@ export function MomentPanel({ onGoToSecurity }: { onGoToSecurity?(): void }) {
           <fieldset disabled={confirming} style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             {MOMENTS.map((m) => (
               <div key={m.code} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <label style={checkLabel}>
-                  <input type="radio" name="authorization_moment" checked={current === m.code} onChange={() => { setNotice(null); setChoice(m.code); }} />
-                  {momentLabel(m.code)}
-                </label>
+                <span style={checkLabel}>
+                  <input id={`${ids}-${m.code}`} type="radio" name="authorization_moment" checked={current === m.code}
+                    onChange={() => { setNotice(null); setChoice(m.code); }} />
+                  <label htmlFor={`${ids}-${m.code}`}>{momentLabel(m.code)}</label>
+                </span>
                 <span style={muted}>{m.note}</span>
               </div>
             ))}

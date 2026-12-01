@@ -1,10 +1,13 @@
 // RegulationApacReview (módulo 26b, Task 9): APAC em `awaiting_review` quando a cidade autoriza DEPOIS do atendimento comprovado.
+// Q75: a lista é lida em qualquer momento (uma autorização que ficou à espera antes de a cidade voltar a "antes" tem caminho); vazia no
+// modo "antes", a frase do modo. A referência abre o detalhe na "Fila regulada" (o atalho do envio à RNDS), sem o nome na linha.
 // A lista não traz laudo nem CID; "Abrir" lê o pedido (leitura nominal, com trilha) para autorizar (emite o número) ou negar. A revisão
 // vai com a versão do pedido lido e o id da autorização da lista. Motivo da negativa só na ação; nunca em URL, log ou chave de consulta.
 import { useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getApacSettings, getRegulationRequest, listAwaitingReview, reviewAuthorization } from "../lib/api";
 import type { AuthorizationReview, ReviewItem } from "../lib/api";
+import type { FixTarget } from "../lib/regulationRnds";
 import { errorCode } from "../lib/api";
 import { cityIsoDate } from "../lib/format";
 import {
@@ -12,7 +15,6 @@ import {
 } from "../lib/regulationApac";
 import { Panel } from "../components/Panel";
 import { DataTable } from "../components/DataTable";
-import { EmptyState } from "../components/EmptyState";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { buttonStyle, secondaryButtonStyle } from "../components/formStyles";
 import { alert, muted, okText, row, stack } from "./exams/styles";
@@ -25,24 +27,20 @@ const BEFORE_TEXT = "a cidade autoriza antes do atendimento: não há revisão";
 const DENIED_TEXT = "APAC negada: a reserva voltou ao teto, e o que foi feito vai para o BPA-I.";
 const noop = () => undefined;
 
-export function RegulationApacReview({ today, onGoToSecurity }: { today?: string; onGoToSecurity?: () => void } = {}) {
+export function RegulationApacReview({ today, onGoTo, onGoToSecurity }: {
+  today?: string; onGoTo?(t: FixTarget): void; onGoToSecurity?: () => void;
+} = {}) {
   void onGoToSecurity;
   return (
     <ApacGate title="Revisão de APAC" sub="autorizar a APAC depois do atendimento comprovado" allow={(r) => r.regulator}>
-      {() => <Body today={today ?? cityIsoDate()} />}
+      {() => <Review today={today ?? cityIsoDate()} onGoTo={onGoTo} />}
     </ApacGate>
   );
 }
 
-function Body({ today }: { today: string }) {
+function Review({ today, onGoTo }: { today: string; onGoTo?(t: FixTarget): void }) {
   const settings = useQuery({ queryKey: [ APAC_SETTINGS_KEY ], queryFn: getApacSettings, ...STATIC_QUERY });
-  if (settings.isPending) return <p className="mono" style={muted}>carregando…</p>;
-  if (settings.isError) return <p role="alert" style={alert}>{regulationApacError(settings.error)}</p>;
-  if (settings.data.authorization_moment === "before") return <EmptyState title={BEFORE_TEXT} />;
-  return <Review today={today} />;
-}
-
-function Review({ today }: { today: string }) {
+  const before = settings.data?.authorization_moment === "before";
   const [ open, setOpen ] = useState<ReviewItem | null>(null);
   const [ denying, setDenying ] = useState(false);
   const [ note, setNote ] = useState<string | null>(null);
@@ -105,7 +103,10 @@ function Review({ today }: { today: string }) {
             <DataTable<ReviewItem>
               label="APAC aguardando a revisão"
               cols={[
-                { label: "Pedido", w: "1fr", card: "title", render: (i) => <span className="mono">{i.request_ref}</span> },
+                { label: "Pedido", w: "1fr", card: "title", render: (i) => (onGoTo
+                  ? <button type="button" style={linkStyle} onClick={() => onGoTo({ screen: "regulation-queue", requestId: i.regulation_request_id })}>
+                    {`Pedido ${i.request_ref}`}</button>
+                  : <span className="mono">{i.request_ref}</span>) },
                 { label: "Tipo", w: "1fr", render: (i) => kindLabel(i.authorization_kind) },
                 { label: "Procedimento", w: "2fr", render: (i) => i.target_name },
                 { label: "Prestador", w: "1.4fr", render: (i) => i.care_provider?.name ?? "—" },
@@ -114,7 +115,7 @@ function Review({ today }: { today: string }) {
                   <button type="button" style={secondaryButtonStyle} onClick={() => begin(i)}>Abrir</button>
                 ) }
               ]}
-              rows={items} rowKey={(i) => i.id} empty="nenhuma APAC aguardando a revisão"
+              rows={items} rowKey={(i) => i.id} empty={before ? BEFORE_TEXT : "nenhuma APAC aguardando a revisão"}
             />
           )}
           {list.data && list.hasNextPage && (
@@ -152,3 +153,8 @@ function Review({ today }: { today: string }) {
     </div>
   );
 }
+
+// O mesmo link do "Pedido <ref>" do envio à RNDS.
+const linkStyle = {
+  border: "none", background: "transparent", padding: 0, cursor: "pointer", fontSize: 12, color: "var(--accent)", textDecoration: "underline"
+};

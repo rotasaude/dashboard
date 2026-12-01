@@ -6,7 +6,6 @@ vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<type
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { RegulationApacSettings } from "./RegulationApacSettings";
-import { useApacMoment } from "../hooks/useApacMoment";
 import { renderWithProviders } from "../test/campaignFixtures";
 import { TODAY26B, apacSettings, apacUser, numberRange } from "../test/regulationApacFixtures";
 import { REGULATION_NO_ROLE } from "../lib/regulation";
@@ -19,7 +18,6 @@ const RANGES = [
   numberRange({ id: "nr2", kind: "aih", fifth_digit: "1", first_number: 1, last_number: 50, next_number: 1, remaining: 50, active: false,
     first_authorization_number: "4126100000015", last_authorization_number: "4126100000503", next_authorization_number: "4126100000015" })
 ];
-function Probe() { return <span data-testid="moment">{String(useApacMoment(true, "u1"))}</span>; }
 const fill = (first: string, last: string) => { type("Primeiro sequencial", first); type("Último sequencial", last); };
 const review = () => fireEvent.click(screen.getByRole("button", { name: "Revisar faixa" }));
 
@@ -114,10 +112,10 @@ describe("RegulationApacSettings", () => {
     await waitFor(() => expect(mocked(api.setNumberRangeActive)).toHaveBeenCalledWith("nr1", false));
   });
 
-  it("momento: salva com a versão lida e atualiza o menu", async () => {
-    renderWithProviders(<><Probe /><RegulationApacSettings today={TODAY26B} /></>);
+  // Q75: o menu não depende mais do momento; a tela relê o momento salvo.
+  it("momento: salva com a versão lida e relê o momento", async () => {
+    renderWithProviders(<RegulationApacSettings today={TODAY26B} />);
     await screen.findByRole("row", { name: /4126200000015/ });
-    expect((await screen.findByTestId("moment")).textContent).toBe("before");
     expect((screen.getByRole("radio", { name: "antes do atendimento" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText("Antes: o número sai quando o regulador libera o acesso (modelo nacional).")).not.toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "depois do atendimento comprovado" }));
@@ -125,11 +123,21 @@ describe("RegulationApacSettings", () => {
     mocked(api.getApacSettings).mockResolvedValue(apacSettings({ authorization_moment: "after", version: 2 }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(mocked(api.updateApacSettings)).toHaveBeenCalledWith({ authorization_moment: "after", expected_version: 1 }));
-    await waitFor(() => expect(screen.getByTestId("moment").textContent).toBe("after"));
     expect(await screen.findByText("Momento salvo.")).not.toBeNull();
+    await waitFor(() => expect((screen.getByRole("radio", { name: "depois do atendimento comprovado" }) as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByRole("button", { name: "Salvar momento" }) as HTMLButtonElement).disabled).toBe(true);
     // A próxima escolha tira o aviso (ele não fica ao lado de uma mudança ainda não salva).
     fireEvent.click(screen.getByRole("radio", { name: "antes do atendimento" }));
     expect(screen.queryByText("Momento salvo.")).toBeNull();
+  });
+
+  it("os radios do momento têm rótulo associado", async () => {
+    renderWithProviders(<RegulationApacSettings today={TODAY26B} />);
+    for (const name of [ "antes do atendimento", "depois do atendimento comprovado" ]) {
+      const radio = await screen.findByRole("radio", { name }) as HTMLInputElement;
+      expect(radio.id).not.toBe("");
+      expect(document.querySelector(`label[for="${radio.id}"]`)?.textContent).toBe(name);
+    }
   });
 
   it("momento: 409 relê uma vez, mantém a escolha e reenvia com a versão nova", async () => {
